@@ -206,6 +206,8 @@ function runWorker(): void {
 			void sent({ kind: "deferred", runs: runtime.runs(started.host) });
 			return;
 		}
+		// Newer immediate reload supersedes any older deferred scripts.
+		pendingReload = undefined;
 		inFlightReload = true;
 		try {
 			const report = await runtime.reload(started.host, scripts, context);
