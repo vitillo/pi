@@ -391,11 +391,11 @@ export class WorkerProcess {
 					incarnation: this.#incarnation,
 					report: uncrossedReport(message.report),
 				});
-				this.#reloaded?.(message);
+				if (message.deferred !== true) this.#reloaded?.(message);
 				return;
 			case "reload_failed":
 				this.#runs = { kind: "said", runs: message.runs };
-				this.#reloaded?.(message);
+				if (message.deferred !== true) this.#reloaded?.(message);
 				return;
 			case "ending":
 			case "deferred":

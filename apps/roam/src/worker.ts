@@ -63,6 +63,7 @@ function runWorker(): void {
 	let reloadHoldCount = 0;
 	let pendingReload: readonly PluginScript[] | undefined;
 	let flushingReload = false;
+	let inFlightReload = false;
 	/** The plugins excluded on purpose, as the runner last told (with the start, then whenever they change). */
 	let excluded: ReadonlySet<PluginName> = new Set();
 	/** Sends `message` to the server; resolves once it was sent (at once when the channel is gone). */
@@ -135,7 +136,9 @@ function runWorker(): void {
 						name: "pi.worker",
 						facet: workerCoreFacet(started, (holdCount) => {
 							reloadHoldCount = holdCount;
-							if (holdCount === 0 && pendingReload !== undefined) void flushDeferredReload();
+							if (holdCount === 0 && pendingReload !== undefined) {
+								queueMicrotask(() => void flushDeferredReload());
+							}
 						}),
 					},
 				],
@@ -157,17 +160,33 @@ function runWorker(): void {
 		void sent({ kind: "ready", report: crossedReport(loaded), runs });
 	};
 	const flushDeferredReload = async (): Promise<void> => {
-		if (flushingReload || started === undefined || runtime === undefined) return;
+		if (flushingReload || inFlightReload || started === undefined || runtime === undefined) return;
 		flushingReload = true;
 		try {
-			while (pendingReload !== undefined && reloadHoldCount === 0 && !stopping && !started.ending) {
+			while (
+				pendingReload !== undefined &&
+				reloadHoldCount === 0 &&
+				!stopping &&
+				!started.ending &&
+				!inFlightReload
+			) {
 				const scripts = pendingReload;
 				pendingReload = undefined;
 				try {
 					const report = await runtime.reload(started.host, scripts, context);
-					void sent({ kind: "reloaded", report: crossedReport(report), runs: runtime.runs(started.host) });
+					void sent({
+						kind: "reloaded",
+						report: crossedReport(report),
+						runs: runtime.runs(started.host),
+						deferred: true,
+					});
 				} catch (error) {
-					void sent({ kind: "reload_failed", error: crossed(error), runs: runtime.runs(started.host) });
+					void sent({
+						kind: "reload_failed",
+						error: crossed(error),
+						runs: runtime.runs(started.host),
+						deferred: true,
+					});
 				}
 			}
 		} finally {
@@ -187,11 +206,14 @@ function runWorker(): void {
 			void sent({ kind: "deferred", runs: runtime.runs(started.host) });
 			return;
 		}
+		inFlightReload = true;
 		try {
 			const report = await runtime.reload(started.host, scripts, context);
 			void sent({ kind: "reloaded", report: crossedReport(report), runs: runtime.runs(started.host) });
 		} catch (error) {
 			void sent({ kind: "reload_failed", error: crossed(error), runs: runtime.runs(started.host) });
+		} finally {
+			inFlightReload = false;
 		}
 	};
 	process.on("message", (message) => {
@@ -325,12 +347,13 @@ export function workerCoreFacet(
 	return defineFacet<PiRoamPrincipal>((host) => {
 		host.serve(WorkerRuntime, { compose: () => runtime });
 		host.serve(WorkerBusy, { compose: (table) => table.reduce((sum, { value }) => sum + value, 0) });
-		host.serve(WorkerReloadHold, {
-			compose: (table) => {
-				const sum = table.reduce((acc, { value }) => acc + value, 0);
-				onReloadHold?.(sum);
-				return sum;
-			},
-		});
+		host.serve(WorkerReloadHold, { compose: (table) => table.reduce((sum, { value }) => sum + value, 0) });
+		if (onReloadHold !== undefined) {
+			v1.contribute(host, "pi.worker.reload-hold-watcher", (self) => {
+				const hold = self.registry(WorkerReloadHold);
+				self.on(hold, ({ value }) => onReloadHold(value));
+				self.onLive(() => onReloadHold(hold.value));
+			});
+		}
 	});
 }
