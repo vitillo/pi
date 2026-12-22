@@ -5,7 +5,14 @@ import { WorkerRuntime } from "@earendil-works/pi-roam/v1/worker";
 import { PLACES_NAMESPACE, placesTools, serveAgentTools, WORKSPACE_TOOLS } from "./agent-tools.ts";
 import { codemodePart, codemodeTools } from "./codemode-tools.ts";
 import { onlyContribution, pluginsByName, runSettings } from "./compose.ts";
-import { HarnessPlugins, HarnessSettings, HeldThings, SessionHarness, SessionSettings } from "./contract.worker.ts";
+import {
+	HarnessPlugins,
+	HarnessSettings,
+	HeldThings,
+	RunTaskHooks,
+	SessionHarness,
+	SessionSettings,
+} from "./contract.worker.ts";
 import { PLACES_SWITCHES, PlacesToolsKind } from "./places-kind.ts";
 import { harnessPlugin } from "./plugin.ts";
 import { harnessRuntime } from "./runtime.ts";
@@ -18,6 +25,7 @@ export default defineFacet((host, self) => {
 	host.serve(HarnessSettings, { compose: runSettings });
 	host.serve(HeldThings, { compose: onlyContribution });
 	host.serve(SessionSettings, { compose: onlyContribution });
+	host.serve(RunTaskHooks, { compose: (table) => table.map(({ value }) => value) });
 	// The harness object is the one contributor.
 	host.serve(SessionHarness, { compose: (table) => table[0]?.value });
 	contribute(host, harnessPlugin.id("runtime"), harnessRuntime);

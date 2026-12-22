@@ -35,11 +35,34 @@ export { googleGenerativeAIApi } from "@earendil-works/pi-ai/api/google-generati
 export { mistralConversationsApi } from "@earendil-works/pi-ai/api/mistral-conversations.lazy";
 export { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy";
 export { openAIResponsesApi } from "@earendil-works/pi-ai/api/openai-responses.lazy";
-export { CodemodeSandbox, type CodemodeSandboxBase, toCodemodeIdentifier } from "@earendil-works/pi-codemode";
+export {
+	CodemodeSandbox,
+	type CodemodeSandboxBase,
+	comparableName,
+	describeToolOutput,
+	findToolNamed,
+	parseCodemodeSource,
+	renderDeclarations,
+	renderToolSample,
+	renderToolSignature,
+	toCodemodeIdentifier,
+} from "@earendil-works/pi-codemode";
 export * from "@earendil-works/pi-durable";
 // `namespacesOf`: the namespace of each tool an agent's extensions bring, what `api()` lists a tool under (the
 // harness's lookup says which kinds have tools in the calling conversation).
-export { CODEMODE_TOOL_NAME, createCodemodeExtension, namespacesOf } from "@earendil-works/pi-durable/codemode";
+export {
+	CODEMODE_TOOL_NAME,
+	CodemodeStoreDoc,
+	codemodeDescription,
+	codemodeSection,
+	createCodemodeExtension,
+	DEFAULT_MAX_OUTPUT_TOKENS,
+	declarationOf,
+	discoveryCatalog,
+	formatResult,
+	namespacesOf,
+	sampleOf,
+} from "@earendil-works/pi-durable/codemode";
 export type { ExecutionEnv } from "@earendil-works/pi-durable/env";
 export { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 export { createFitImagesExtension, fitImages } from "@earendil-works/pi-durable/images/fit";
@@ -170,3 +193,9 @@ export const WorkerRuntime = defineRegistry<never, WorkerRuntime>("pi.worker-run
  * its host's activity stayed 0 for its idle time. The composed value is the sum.
  */
 export const WorkerBusy = defineRegistry<number, number>("pi.worker-busy", { version: 1 });
+
+/**
+ * External turns that must not be interrupted by an in-place worker plugin reload: each plugin contributes a count.
+ * While the sum is > 0, the worker defers incoming reloads until the count returns to 0.
+ */
+export const WorkerReloadHold = defineRegistry<number, number>("pi.worker-reload-hold", { version: 1 });

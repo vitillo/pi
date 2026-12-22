@@ -76,7 +76,7 @@ type WorkerRuns =
  * answers, or one queued after it).
  */
 type ReloadReply =
-	| Extract<FromWorker, { readonly kind: "reloaded" | "reload_failed" | "ending" }>
+	| Extract<FromWorker, { readonly kind: "reloaded" | "reload_failed" | "ending" | "deferred" }>
 	| { readonly kind: "unsent"; readonly error: Error }
 	| { readonly kind: "exited" };
 
@@ -345,6 +345,7 @@ export class WorkerProcess {
 			case "unsent":
 				return { kind: "failed", host, error: reply.error };
 			case "ending":
+			case "deferred":
 				return { kind: "stopped", host };
 			case "exited":
 				// A lost link interrupted it, as a crash does: its session's next worker runs the new set, but this rollout
@@ -397,7 +398,8 @@ export class WorkerProcess {
 				this.#reloaded?.(message);
 				return;
 			case "ending":
-				// It takes no reload while it ends: the rollout goes on, its session's next worker runs the new code.
+			case "deferred":
+				// It takes no reload while it ends or while an external turn holds reload: the rollout goes on.
 				this.#reloaded?.(message);
 		}
 	}

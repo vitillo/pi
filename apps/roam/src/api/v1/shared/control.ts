@@ -53,6 +53,7 @@ export type FromWorker =
 	| { readonly kind: "locked" }
 	| { readonly kind: "ready"; readonly report: CrossedReport; readonly runs: Runs }
 	| { readonly kind: "reloaded"; readonly report: CrossedReport; readonly runs: Runs }
+	| { readonly kind: "deferred"; readonly runs: Runs }
 	| { readonly kind: "reload_failed"; readonly error: CrossedError; readonly runs: Runs }
 	| { readonly kind: "ending" }
 	| { readonly kind: "closed" };

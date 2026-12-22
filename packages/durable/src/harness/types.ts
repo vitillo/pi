@@ -865,9 +865,20 @@ export type EnvTarget = {
 	readonly read: DocumentReader;
 };
 
+/** Optional host hook to create a custom run task (for external agent backends) instead of `GenerationTask`. */
+export type RunTaskCreator = (
+	tx: Tx,
+	conversationId: ConversationId,
+	telemetry: { readonly submissionIds?: readonly SubmissionId[] },
+) => Promise<TaskId | undefined>;
+
 export type HarnessOptions<Tool extends ToolRegistration = ToolRegistration> = {
 	/** Host-owned adapter for content-free admission/phase telemetry; propagation and metrics are optional. */
 	readonly telemetry?: TelemetryContext;
+	/** Optional custom run task factory; returning `undefined` falls back to `GenerationTask`. */
+	readonly runTask?: RunTaskCreator;
+	/** Additional task kinds treated as run tasks for restart limits and scheduler fault settlement. */
+	readonly runTaskKinds?: readonly string[] | (() => ReadonlySet<string>);
 	/**
 	 * pi-ai model access used by generation, compaction, hooks and tools: a `Models`, or a function returning the current
 	 * one, called at each use, so a host can replace its model configuration without reopening the Harness.

@@ -27,7 +27,7 @@ import { createNodePiImages } from "@earendil-works/pi-durable/images/pi-images/
 import * as v1 from "@earendil-works/pi-roam/v1";
 import { reportError, Session } from "@earendil-works/pi-roam/v1";
 import * as v1worker from "@earendil-works/pi-roam/v1/worker";
-import { WorkerBusy, WorkerRuntime } from "@earendil-works/pi-roam/v1/worker";
+import { WorkerBusy, WorkerReloadHold, WorkerRuntime } from "@earendil-works/pi-roam/v1/worker";
 import { type FromWorker, type ToWorker, workerControl, workerMessage } from "./api/v1/shared/control.ts";
 import type { PluginName, SessionId } from "./api/v1/shared/ids.ts";
 import { callerKey, type PiRoamPrincipal, SERVER, workerPrincipal } from "./app.ts";
@@ -60,6 +60,9 @@ function runWorker(): void {
 	let runtime: PluginRuntime | undefined;
 	let started: WorkerRuntime | undefined;
 	let stopping = false;
+	let reloadHoldCount = 0;
+	let pendingReload: readonly PluginScript[] | undefined;
+	let flushingReload = false;
 	/** The plugins excluded on purpose, as the runner last told (with the start, then whenever they change). */
 	let excluded: ReadonlySet<PluginName> = new Set();
 	/** Sends `message` to the server; resolves once it was sent (at once when the channel is gone). */
@@ -127,7 +130,15 @@ function runWorker(): void {
 			started.host,
 			{
 				kind: "worker",
-				core: [{ name: "pi.worker", facet: workerCoreFacet(started) }],
+				core: [
+					{
+						name: "pi.worker",
+						facet: workerCoreFacet(started, (holdCount) => {
+							reloadHoldCount = holdCount;
+							if (holdCount === 0 && pendingReload !== undefined) void flushDeferredReload();
+						}),
+					},
+				],
 				scripts: message.scripts,
 				modules: WORKER_MODULES,
 			},
@@ -145,12 +156,35 @@ function runWorker(): void {
 		};
 		void sent({ kind: "ready", report: crossedReport(loaded), runs });
 	};
+	const flushDeferredReload = async (): Promise<void> => {
+		if (flushingReload || started === undefined || runtime === undefined) return;
+		flushingReload = true;
+		try {
+			while (pendingReload !== undefined && reloadHoldCount === 0 && !stopping && !started.ending) {
+				const scripts = pendingReload;
+				pendingReload = undefined;
+				try {
+					const report = await runtime.reload(started.host, scripts, context);
+					void sent({ kind: "reloaded", report: crossedReport(report), runs: runtime.runs(started.host) });
+				} catch (error) {
+					void sent({ kind: "reload_failed", error: crossed(error), runs: runtime.runs(started.host) });
+				}
+			}
+		} finally {
+			flushingReload = false;
+		}
+	};
 	// The runner sends a reload only once the previous one was answered, and the plugin runtime queues a host's reloads.
 	const reload = async (scripts: readonly PluginScript[]): Promise<void> => {
 		if (started === undefined || runtime === undefined) return;
 		// An ending worker takes no reload: it says so at once (its session's next worker runs the new code).
 		if (stopping || started.ending) {
 			void sent({ kind: "ending" });
+			return;
+		}
+		if (reloadHoldCount > 0) {
+			pendingReload = scripts;
+			void sent({ kind: "deferred", runs: runtime.runs(started.host) });
 			return;
 		}
 		try {
@@ -283,10 +317,20 @@ function fatal(error: unknown): void {
  */
 export const WORKER_MODULES = { "@earendil-works/pi-roam/v1": v1, "@earendil-works/pi-roam/v1/worker": v1worker };
 
-/** The base's facet on a worker: it serves `WorkerRuntime` (the process values) and `WorkerBusy` (the counts' sum). */
-export function workerCoreFacet(runtime: WorkerRuntime): Facet<PiRoamPrincipal> {
+/** The base's facet on a worker: it serves `WorkerRuntime` (the process values), `WorkerBusy`, and `WorkerReloadHold`. */
+export function workerCoreFacet(
+	runtime: WorkerRuntime,
+	onReloadHold?: (count: number) => void,
+): Facet<PiRoamPrincipal> {
 	return defineFacet<PiRoamPrincipal>((host) => {
 		host.serve(WorkerRuntime, { compose: () => runtime });
 		host.serve(WorkerBusy, { compose: (table) => table.reduce((sum, { value }) => sum + value, 0) });
+		host.serve(WorkerReloadHold, {
+			compose: (table) => {
+				const sum = table.reduce((acc, { value }) => acc + value, 0);
+				onReloadHold?.(sum);
+				return sum;
+			},
+		});
 	});
 }

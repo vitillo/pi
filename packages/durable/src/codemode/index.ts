@@ -10,4 +10,13 @@ export {
 	createCodemodeExtension,
 	createCodemodeTool,
 } from "./codemode.ts";
-export { DEFAULT_CODEMODE_INLINE_BUDGET, discoveryCatalog, namespacesOf } from "./describe.ts";
+export {
+	codemodeDescription,
+	codemodeSection,
+	DEFAULT_CODEMODE_INLINE_BUDGET,
+	declarationOf,
+	discoveryCatalog,
+	namespacesOf,
+	sampleOf,
+} from "./describe.ts";
+export { DEFAULT_MAX_OUTPUT_TOKENS, formatResult, type OutputFile } from "./output.ts";

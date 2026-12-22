@@ -244,6 +244,11 @@ class HarnessImpl<Tool extends ToolRegistration> extends SessionImpl implements 
 		this.#hostSettings = hostSettings;
 		const settings = () => resolveSettings(hostSettings());
 		const models = currentModels(options.models, options.identity);
+		const extraRunKinds = (): ReadonlySet<string> | undefined => {
+			const raw = options.runTaskKinds;
+			if (raw === undefined) return undefined;
+			return typeof raw === "function" ? raw() : new Set(raw);
+		};
 		this.#tasks = new TaskScheduler({
 			telemetry: options.telemetry,
 			session: this,
@@ -258,10 +263,10 @@ class HarnessImpl<Tool extends ToolRegistration> extends SessionImpl implements 
 			timers: hostTimers(options.setTimer, (error) => report(error, { kind: "host_error", callback: "setTimer" })),
 			writeAtClose: (writes) => this.writeAtClose(writes),
 			report: this.#report,
-			limitsRestarts: (kind) => LIMITS_RESTARTS.has(kind),
+			limitsRestarts: (kind) => LIMITS_RESTARTS.has(kind) || extraRunKinds()?.has(kind) === true,
 			keepsAbandoned: keepsChildren,
 			gated: gatedCall,
-			settleOutcome: settleSchedulerOutcome,
+			settleOutcome: (tx, record, outcome) => settleSchedulerOutcome(tx, record, outcome, extraRunKinds()),
 			withdrawInputs: withdrawAbortedInputs,
 			conversation: async (id, binding, callContext) => {
 				const record = await this.readOnLine((line) => line.conversation(id, callContext));
@@ -270,7 +275,14 @@ class HarnessImpl<Tool extends ToolRegistration> extends SessionImpl implements 
 			context: withoutAbortSignal(context),
 			readOnly: options.readOnly === true,
 		});
-		this.#submissions = new Submissions(this, now, settings, () => this.#tasks.resume(), options.telemetry);
+		this.#submissions = new Submissions(
+			this,
+			now,
+			settings,
+			() => this.#tasks.resume(),
+			options.telemetry,
+			options.runTask,
+		);
 		followRunEnds(
 			{
 				documents: this,

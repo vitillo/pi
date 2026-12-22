@@ -60,6 +60,8 @@ import {
 	type Holding,
 	type OpenHarness,
 	type RunSettings,
+	type RunTaskHook,
+	RunTaskHooks,
 	SessionHarness,
 	SessionSettings,
 } from "./contract.worker.ts";
@@ -116,6 +118,7 @@ export function harnessRuntime(self: StoreSelf<PiRoamPrincipal>): void {
 	const holding = self.registry(HeldThings);
 	const settings = self.registry(SessionSettings);
 	const run = self.registry(HarnessSettings);
+	const runHooks = self.registry(RunTaskHooks);
 	const active = self.writable(false);
 	/**
 	 * Counts the changes the settings follower takes, of the settings or of the composed models (a model a choice
@@ -182,6 +185,7 @@ export function harnessRuntime(self: StoreSelf<PiRoamPrincipal>): void {
 					{
 						settings,
 						run,
+						runHooks,
 						plugins,
 						composed: changed,
 						installed: changed,
@@ -339,6 +343,19 @@ export function harnessRuntime(self: StoreSelf<PiRoamPrincipal>): void {
 		location: (conversation, context) => opened.value.settings.location(conversationId(conversation), context),
 		locations,
 		env: (location, context) => opened.value.parts.env(location, context),
+		resolveApproval: (requestId, value) => {
+			for (const hook of runHooks.value) {
+				if (hook.resolveApproval?.(requestId, value) === true) return true;
+			}
+			return false;
+		},
+		compactExternal: async (conversationId, instructions, context) => {
+			for (const hook of runHooks.value) {
+				if ((await hook.compact?.(conversationId, instructions, context)) === true) return true;
+			}
+			return false;
+		},
+		codemodeSandbox: () => workerSandbox(runtime.value.codemode),
 		ready,
 		submit: async (conversation, { text, requestId, author, whenBusy, mentions, entry, chat }, context) => {
 			if (entry !== undefined && RESERVED_KINDS.has(entry.kind))
@@ -414,6 +431,7 @@ async function fittedImages(
 type Sources = {
 	readonly settings: RegistryValue<SessionSettings | undefined | null>;
 	readonly run: RegistryValue<RunSettings>;
+	readonly runHooks: RegistryValue<readonly RunTaskHook[]>;
 	readonly plugins: RegistryValue<Plugins>;
 	/** Told each new `Models` the parts compose. */
 	readonly composed: () => void;
@@ -485,6 +503,14 @@ async function open(runtime: WorkerRuntime, sources: Sources, opening: Context):
 				// default, `PI_ATTRIBUTION`): OpenRouter counts Roam's requests in pi's app and keeps that app's title.
 				identity: { client: "pi-roam" },
 				registry,
+				runTask: async (tx, conversationId, telemetry) => {
+					for (const hook of sources.runHooks.value) {
+						const created = await hook.createTask(tx, conversationId, telemetry);
+						if (created !== undefined) return created;
+					}
+					return undefined;
+				},
+				runTaskKinds: () => new Set(sources.runHooks.value.map((hook) => hook.taskKind)),
 				// The base selection is the harness's: every installed extension but the conversations' own replies, and
 				// code mode only while it is on.
 				settings: () => ({

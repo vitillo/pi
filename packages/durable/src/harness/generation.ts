@@ -63,6 +63,7 @@ import type {
 	ModelRef,
 	PromptInput,
 	RunSummary,
+	RunTaskCreator,
 	ToolControl,
 	UserInput,
 } from "./types.ts";
@@ -1402,10 +1403,14 @@ export async function startRun(
 	conversationId: ConversationId,
 	live: Draft<LiveState>,
 	run: { readonly inputs: SubmissionId[]; readonly first: EntryId | undefined },
-	options?: { readonly keepFailure?: boolean },
+	options?: { readonly keepFailure?: boolean; readonly createRunTask?: RunTaskCreator },
 ): Promise<void> {
 	const { inputs, first } = run;
-	const taskId = await createGeneration(tx, conversationId, { submissionIds: inputs });
+	const custom =
+		options?.createRunTask === undefined
+			? undefined
+			: await options.createRunTask(tx, conversationId, { submissionIds: inputs });
+	const taskId = custom ?? (await createGeneration(tx, conversationId, { submissionIds: inputs }));
 	live.run = { taskId, inputs, turns: 0, ...(first === undefined ? {} : { first }) };
 	if (options?.keepFailure !== true) delete live.runFailure;
 }

@@ -2,12 +2,15 @@
 // `HeldThings` and `SessionSettings` are the sessions plugin's to publish and the harness's to apply (Chord §25: an
 // optional dependency is a registry its dependent owns).
 
+import type { CodemodeSandboxBase } from "@earendil-works/pi-codemode";
 import type {
 	CompactionSettings,
+	ConversationId,
 	HarnessSettings as DurableSettings,
 	EntryId,
 	Extension,
 	Harness,
+	RunTaskCreator,
 	SubmissionId,
 	ToolExecutionApi,
 } from "@earendil-works/pi-durable";
@@ -22,6 +25,7 @@ import type {
 	Workspace,
 } from "@earendil-works/pi-roam/v1";
 import type { AgentKind } from "@earendil-works/pi-roam/v1/sessions";
+import type { RequestSettledValue } from "@earendil-works/pi-roam/v1/worker";
 import type {
 	ChatDigest,
 	ConversationKey,
@@ -274,6 +278,16 @@ export type OpenHarness = {
 	readonly locations: Watchable<Readonly<Record<ConversationKey, Location>>>;
 	/** The execution environment at `location`, as the agents' tools get it there (`undefined`: none there). */
 	env(location: LocationInput, context: Context): Promise<ExecutionEnv | undefined>;
+	/** Resolves an in-flight external backend approval waiting inside a running task. */
+	resolveApproval?(requestId: string, value: RequestSettledValue): boolean;
+	/** Runs external-backend compaction if handled by a registered `RunTaskHook`; returns `true` when handled. */
+	compactExternal?(
+		conversationId: ConversationId,
+		instructions: string | undefined,
+		context: Context,
+	): Promise<boolean>;
+	/** Creates a QuickJS code mode sandbox on the worker's script thread configuration. */
+	codemodeSandbox?(): CodemodeSandboxBase;
 	/**
 	 * Waits until what the agent holds is applied, its parts are ready and their effects ran, and the settings are
 	 * applied: at most the harness's ready bound (past it, or on a failure, it goes on, reported), at once once the
@@ -313,3 +327,23 @@ export type OpenHarness = {
 
 /** The open harness (see `OpenHarness`); `undefined` until it is open. */
 export const SessionHarness = harnessPlugin.registry<OpenHarness, OpenHarness | undefined>("session", { version: 1 });
+
+/**
+ * Custom run-task hook for external agent backends: creates a Durable task instead of `GenerationTask`, wakes
+ * in-flight approval promises, and optionally intercepts manual `/compact`.
+ */
+export type RunTaskHook = {
+	readonly taskKind: string;
+	readonly createTask: RunTaskCreator;
+	readonly resolveApproval?: (requestId: string, value: RequestSettledValue) => boolean;
+	readonly compact?: (
+		conversationId: ConversationId,
+		instructions: string | undefined,
+		context: Context,
+	) => Promise<boolean>;
+};
+
+/** Registered external run-task hooks (`RunTaskHook`). */
+export const RunTaskHooks = harnessPlugin.registry<RunTaskHook, readonly RunTaskHook[]>("run-task-hooks", {
+	version: 1,
+});

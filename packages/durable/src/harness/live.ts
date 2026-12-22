@@ -516,6 +516,7 @@ export async function settleSchedulerOutcome(
 	tx: Transaction,
 	record: TaskRecord<JsonValue, JsonValue, JsonValue>,
 	outcome: SchedulerOutcome,
+	extraRunTaskKinds?: ReadonlySet<string>,
 ): Promise<void> {
 	if (record.kind === TOOL_TASK_KIND) {
 		const live = await tx.doc(LiveDoc, record.conversationId);
@@ -535,14 +536,15 @@ export async function settleSchedulerOutcome(
 		else failCompactionStatus(live, record.id, outcome.status === "faulted" ? outcome.error.message : outcome.reason);
 		return;
 	}
-	if (!RUN_TASK_KINDS.has(record.kind)) return;
+	if (!RUN_TASK_KINDS.has(record.kind) && !extraRunTaskKinds?.has(record.kind)) return;
 	const { conversationId } = record;
 	const live = await tx.doc(LiveDoc, conversationId);
 	const run = live.run;
 	if (run?.taskId !== record.id) return;
 	// The run answered and waited for its `onYield` or `afterRun` tasks: it ends with its answer, without a failure. A
 	// held outcome (`completing`) keeps no checkpoint; the run's recorded summary comes first anyway.
-	const checkpoint = record.state.checkpoint as GenerationCheckpoint | undefined;
+	const checkpoint =
+		record.kind === "pi.generation" ? (record.state.checkpoint as GenerationCheckpoint | undefined) : undefined;
 	const answered = answerOf(run, checkpoint === undefined ? undefined : checkpointAnswer(checkpoint));
 	if (answered !== undefined) {
 		const cut = outcome.status === "orphaned" ? "orphaned" : cutOff ? "aborted" : "faulted";

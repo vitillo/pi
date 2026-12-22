@@ -71,7 +71,7 @@ export function serveRequestDeliveries(host: FacetHost<PiRoamPrincipal>): void {
 
 /** Acknowledge the stored transcript entry, including when a previous call placed it and lost its reply. */
 export async function placeRequestDelivery(
-	open: Pick<OpenHarness, "durable" | "ready" | "closing">,
+	open: Pick<OpenHarness, "durable" | "ready" | "closing" | "resolveApproval">,
 	delivery: SessionRequestDelivery,
 	archived: (key: ConversationKey) => boolean,
 	context: Context,
@@ -92,9 +92,12 @@ export async function placeRequestDelivery(
 		const { status, result } = delivery;
 		const value = result === undefined ? { status } : { status, result };
 		const sent = await durable.signal(task as TaskId, RequestSettled, delivery.request, value, context);
+		const wokenExternal = open.resolveApproval?.(delivery.request, value) === true;
 		// A signal places no entry: "delivered" with none. A task ended meanwhile (the call refused or stopped, its
 		// conversation archived) takes nothing: gone.
-		return sent === "delivered" || sent === "duplicate" ? { kind: "delivered", entry: "" } : { kind: "gone" };
+		return sent === "delivered" || sent === "duplicate" || wokenExternal
+			? { kind: "delivered", entry: "" }
+			: { kind: "gone" };
 	}
 	const conversation = await durable.conversation(id, context);
 	if (conversation === undefined) return { kind: "gone" };

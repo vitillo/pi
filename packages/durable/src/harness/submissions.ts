@@ -25,7 +25,14 @@ import {
 } from "./inbox.ts";
 import { LiveDoc } from "./live.ts";
 import { DURABLE_TELEMETRY_SCHEMA } from "./telemetry.ts";
-import type { InputEntry, SettledSubmissionRecord, Submission, SubmissionDraft, UserInput } from "./types.ts";
+import type {
+	InputEntry,
+	RunTaskCreator,
+	SettledSubmissionRecord,
+	Submission,
+	SubmissionDraft,
+	UserInput,
+} from "./types.ts";
 import { closedError, Waiters } from "./util.ts";
 
 type AbortResult = "aborted" | "already_placed" | "settled";
@@ -40,6 +47,7 @@ export class Submissions {
 	readonly #queueModes: () => QueueModes;
 	/** Enable task scheduling; submitting or waiting asks for progress. */
 	readonly #resume: () => void;
+	readonly #createRunTask?: RunTaskCreator;
 	readonly #waiters = new Waiters<SubmissionId, SettledSubmissionRecord>();
 	#closed = false;
 
@@ -49,12 +57,14 @@ export class Submissions {
 		queueModes: () => QueueModes,
 		resume: () => void,
 		telemetry: TelemetryContext = NOOP_TELEMETRY_CONTEXT,
+		createRunTask?: RunTaskCreator,
 	) {
 		this.#telemetry = telemetry;
 		this.#session = session;
 		this.#now = now;
 		this.#queueModes = queueModes;
 		this.#resume = resume;
+		this.#createRunTask = createRunTask;
 		session.followCommits((publication) => this.#observe(publication));
 		session.subscribeClose(() => {
 			this.#closed = true;
@@ -66,7 +76,8 @@ export class Submissions {
 	async submit(conversationId: ConversationId, draft: SubmissionDraft, context: Context): Promise<Submission> {
 		const { id } = await this.#traced(conversationId, draft, context, (span) =>
 			this.#session.commitWith(
-				(tx) => admitSubmission(tx, conversationId, draft, this.#now(), this.#queueModes(), span),
+				(tx) =>
+					admitSubmission(tx, conversationId, draft, this.#now(), this.#queueModes(), span, this.#createRunTask),
 				withTelemetry(span, context),
 			),
 		);
@@ -82,7 +93,7 @@ export class Submissions {
 		// Enforced on every path: admission reads tables only on some (request IDs, an idle boundary, a steer's trace).
 		if (tx.hasTableWrite) throw new ReadAfterWrite("submit(tx, draft)");
 		const admission = await this.#traced(conversationId, draft, tx.context, (span) =>
-			admitSubmission(tx, conversationId, draft, this.#now(), this.#queueModes(), span),
+			admitSubmission(tx, conversationId, draft, this.#now(), this.#queueModes(), span, this.#createRunTask),
 		);
 		return admission.id;
 	}
@@ -225,6 +236,7 @@ export async function admitSubmission(
 	now: number,
 	queueModes: QueueModes,
 	span?: TelemetrySpan,
+	createRunTask?: RunTaskCreator,
 ): Promise<Admission> {
 	if (draft.type === "input" && draft.entry !== undefined) checkInputEntry(draft.entry);
 	if (draft.requestId !== undefined) {
@@ -272,7 +284,13 @@ export async function admitSubmission(
 		// Items an earlier failed run left queued (`afterFailedRun: "keep"`) are placed first and join the run. Its history
 		// starts with the failed run's, so `afterRun` hooks see what that run did.
 		const { users, first } = await applyBoundary(tx, boundary, "final", now);
-		await startRun(tx, conversationId, live, { inputs: [...users, id], first: live.runFailure?.first ?? first });
+		await startRun(
+			tx,
+			conversationId,
+			live,
+			{ inputs: [...users, id], first: live.runFailure?.first ?? first },
+			{ createRunTask },
+		);
 		return { id, status: "placed" };
 	}
 	// A boundary reads the table, so it is prepared before the first table write; a busy one needs none.
@@ -297,7 +315,7 @@ export async function admitSubmission(
 		}
 		if (boundary === undefined) return { id, status: "queued" };
 		const { users, first } = await applyBoundary(tx, boundary, "final", now);
-		if (users.length > 0) await startRun(tx, conversationId, live, { inputs: users, first });
+		if (users.length > 0) await startRun(tx, conversationId, live, { inputs: users, first }, { createRunTask });
 		return { id, status: draft.type === "write" ? "done" : users.at(-1) === id ? "placed" : "queued" };
 	}
 	if (draft.type === "write") {
@@ -315,6 +333,6 @@ export async function admitSubmission(
 	const entry = await appendInput(tx, conversationId, draft.content, draft.entry, now);
 	const input = { ...fields, type: "input", status: "placed", entry: entry.id } as const;
 	const { id } = await tx.createSubmission(input);
-	await startRun(tx, conversationId, live, { inputs: [id], first: entry.id });
+	await startRun(tx, conversationId, live, { inputs: [id], first: entry.id }, { createRunTask });
 	return { id, status: "placed" };
 }

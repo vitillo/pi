@@ -37,19 +37,34 @@ export {
 	type GenerationInput,
 	type GenerationResult,
 	GenerationTask,
+	startRun,
 } from "./harness/generation.ts";
 export { DEFAULT_HARNESS_IDENTITY, Harness } from "./harness/harness.ts";
-export { InboxDoc, type InboxItem, type InboxState, type WithdrawnInput } from "./harness/inbox.ts";
+export {
+	applyBoundary,
+	type Boundary,
+	hasQueuedReset,
+	InboxDoc,
+	type InboxItem,
+	type InboxState,
+	prepareBoundary,
+	type QueueModes,
+	type WithdrawnInput,
+} from "./harness/inbox.ts";
 export {
 	type CompactionFailure,
 	type CompactionStatus,
+	endRun,
 	LiveDoc,
 	type LiveRun,
 	type LiveState,
 	type NestedToolSlot,
 	type NestedToolSummary,
+	PROGRESS_COMMIT,
 	type RunFailure,
 	type RunFailureReason,
+	type RunSettlement,
+	removeNestedSlots,
 	type ToolSlot,
 } from "./harness/live.ts";
 export { ProviderDoc, type ProviderState } from "./harness/provider.ts";
@@ -123,6 +138,7 @@ export type {
 	RunEnd,
 	RunEndApi,
 	RunSummary,
+	RunTaskCreator,
 	Settings,
 	SettledSubmissionRecord,
 	SettledTask,
