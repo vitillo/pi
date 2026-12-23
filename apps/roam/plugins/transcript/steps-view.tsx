@@ -31,7 +31,7 @@ import { KnownMentionsContext } from "./answer-chips.tsx";
 import { CallParts, DescriptionWords, OUTPUT_PART, StepEnd } from "./call-parts.tsx";
 import { stepInput, stepOutput, timelineStatus } from "./call-step.ts";
 import { CallIcon, CallWords, NoteIcon, NoteWords, ThoughtIcon, ThoughtWords, useFailureWord } from "./call-words.tsx";
-import { callFailed, cardCallOf, toolCallOf } from "./cards.ts";
+import { callFailed, cardCallOf, liveNested, slotStatus, toolCallOf } from "./cards.ts";
 import { sharedRows } from "./committed-rows.ts";
 import { answerOf, entryTime } from "./content.ts";
 import type { CardCall, SidePartProps, StepsSpot, ToolCall, ToolCard, ToolDiagnostic } from "./contract.web.ts";
@@ -56,7 +56,13 @@ import { ShownTracker } from "./shown.ts";
 import * as Timeline from "./stand-ins/timeline.tsx";
 import { useShowRun } from "./steps-shown.ts";
 import styles from "./steps-view.module.css";
-import { type StreamingStep, streamingCallPart, streamingId, useStreamingSteps } from "./streaming-steps.ts";
+import {
+	NO_STREAMING,
+	type StreamingStep,
+	streamingCallPart,
+	streamingId,
+	useStreamingSteps,
+} from "./streaming-steps.ts";
 import {
 	TranscriptContext,
 	type TranscriptShared,
@@ -221,9 +227,18 @@ export function Steps({ spot }: { readonly spot: StepsSpot }) {
 	// Going on: the last committed row, or a run not committed yet, while the agent works.
 	const going = busy && (row === undefined || index === goingIndex(committed));
 	const committedAt = useMemo(() => new Set(steps.map((step) => entryTime(entryOf(step)))), [steps]);
-	const streaming = useStreamingSteps(model.live, going, false, committedAt);
-	const first = streaming[0];
-	const known = row !== undefined || (first !== undefined && streamingId(first) === spot.run);
+	const streamingBefore = useStreamingSteps(model.live, going, false, committedAt);
+	// A streaming answer with text followed by tool calls places those calls in a separate run after the text (`after: true`).
+	const streamingAfter = useStreamingSteps(model.live, going && row === undefined, true, committedAt);
+	const streaming =
+		row !== undefined
+			? streamingBefore
+			: streamingBefore.some((step) => streamingId(step) === spot.run)
+				? streamingBefore
+				: streamingAfter.some((step) => streamingId(step) === spot.run)
+					? streamingAfter
+					: NO_STREAMING;
+	const known = row !== undefined || streaming.length > 0;
 	// As p2's activity panel: until the reader opens or closes a step, the pressed step is open, else the newest call
 	// still running (it closes as it ends and the next one opens); their first open or close takes over.
 	const running = going ? runningCall(steps, streaming) : undefined;
@@ -362,7 +377,10 @@ const CallStep = memo(function CallStep({ call }: { readonly call: CallRef }) {
 	return <CallItem id={call.toolCall} card={card} call={cardCall} tool={tool} />;
 });
 
-/** A call of the streaming answer, its arguments still streaming: running, its input from its arguments so far. */
+/**
+ * A call of the streaming answer, its arguments still streaming or running live before its assistant entry commits:
+ * its input from its arguments so far, and its live status, output, and nested calls from its slot when present.
+ */
 const StreamingCallStep = memo(function StreamingCallStep({
 	step,
 }: {
@@ -371,18 +389,30 @@ const StreamingCallStep = memo(function StreamingCallStep({
 	const { session } = useTranscript();
 	// Its own part of the streaming answer: a token of another call's arguments renders nothing here.
 	const part = useLiveSelection("answer", (answer) => streamingCallPart(answer, step.at, step.toolCall));
+	const slot = useLiveSlice(`slot:${step.toolCall}`);
+	const nested = useLiveSlice(`nested:${step.toolCall}`);
 	const cards = useRegistry(ToolCards);
 	const calls = useMemo(() => {
 		if (part === undefined) return undefined;
+		const status = slotStatus(slot, true);
 		const call: CardCall = {
 			name: part.name,
 			args: { kind: "object", value: part.arguments },
-			status: "pending",
+			status,
 			session,
 		};
-		const tool: ToolCall = { ...call, toolCall: step.toolCall, output: "", images: [], diagnostics: [] };
+		const tool: ToolCall = {
+			...call,
+			toolCall: step.toolCall,
+			...(status === "parked" ? { parked: true as const } : {}),
+			output: slot?.output ?? "",
+			...(slot?.details === undefined ? {} : { details: slot.details }),
+			images: [],
+			diagnostics: slot?.diagnostics ?? [],
+			...(nested === undefined ? {} : { calls: nested.map((each) => liveNested(each, call)) }),
+		};
 		return { call, tool };
-	}, [part, session, step.toolCall]);
+	}, [part, slot, nested, session, step.toolCall]);
 	if (calls === undefined) return null;
 	return <CallItem id={step.toolCall} card={cards?.get(step.name)?.value.card} call={calls.call} tool={calls.tool} />;
 });

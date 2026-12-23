@@ -262,4 +262,138 @@ describe("the steps view's run", () => {
 			await page.close(context);
 		}
 	});
+
+	it("shows streaming calls after text with live slot output, separate from pre-text thought", async () => {
+		id = 0;
+		const first = [entry("pi.user", { role: "user", content: "go", timestamp: 1 })];
+		const { live, flush } = liveStore();
+		const conversation = items(first);
+		const shared = {
+			model: { live, subscribe: conversation.subscribe, items: conversation.items, earlier: () => "start" },
+			session: ids.session("session"),
+			conversation: ids.conversation("1"),
+		} as unknown as TranscriptShared;
+		live.set({
+			"pi.live": {
+				run: { taskId: 1, inputs: [], turns: 1 },
+				generation: {
+					attempt: 1,
+					message: {
+						role: "assistant",
+						timestamp: 2000,
+						content: [
+							{ type: "thinking", thinking: "Stopping service first." },
+							{ type: "text", text: "Stopping inferno.service briefly." },
+							{
+								type: "toolCall",
+								id: "c_after",
+								name: "bash",
+								arguments: { command: "systemctl stop inferno" },
+							},
+						],
+					},
+				},
+				tools: [{ callId: "c_after", name: "bash", status: "running", output: "stopping unit...\n" }],
+			},
+		});
+		flush();
+		const page = await pageStandIns({}, context);
+		try {
+			page.render(
+				<TranscriptContext value={shared}>
+					<Steps spot={{ conversation: ids.conversation("1"), run: "c_after" }} />
+				</TranscriptContext>,
+			);
+			await waitFor(() => {
+				const step = document.querySelector('[data-step="c_after"]');
+				assert.ok(step !== null);
+				assert.match(step.textContent ?? "", /stopping unit\.\.\./);
+			});
+			assert.equal(document.querySelector('[data-transcript-step="thought"]'), null);
+			assert.ok(!document.body.textContent?.includes("This run isn't in this conversation."));
+			// Once the round commits, the same spot transitions cleanly to the committed call step.
+			conversation.set([
+				...first,
+				entry("pi.assistant", {
+					role: "assistant",
+					content: [
+						{ type: "thinking", thinking: "Stopping service first." },
+						{ type: "text", text: "Stopping inferno.service briefly." },
+						{ type: "toolCall", id: "c_after", name: "bash", arguments: { command: "systemctl stop inferno" } },
+					],
+					stopReason: "toolUse",
+					timestamp: 2000,
+				}),
+				result("c_after"),
+			]);
+			live.set({ "pi.live": {} });
+			flush();
+			await waitFor(() => {
+				const step = document.querySelector('[data-step="c_after"]');
+				assert.ok(step !== null);
+				assert.equal(step.getAttribute("data-open"), null);
+			});
+			await page.user.click(page.screen.getByRole("button", { name: /systemctl stop inferno/ }));
+			await waitFor(() => {
+				const step = document.querySelector('[data-step="c_after"]');
+				assert.ok(step !== null);
+				assert.match(step.textContent ?? "", /ok/);
+			});
+			assert.deepEqual(page.errors, []);
+		} finally {
+			await page.close(context);
+		}
+	});
+
+	it("keeps pre-text thought separate from streaming calls after text", async () => {
+		id = 0;
+		const first = [entry("pi.user", { role: "user", content: "go", timestamp: 1 })];
+		const { live, flush } = liveStore();
+		const conversation = items(first);
+		const shared = {
+			model: { live, subscribe: conversation.subscribe, items: conversation.items, earlier: () => "start" },
+			session: ids.session("session"),
+			conversation: ids.conversation("1"),
+		} as unknown as TranscriptShared;
+		live.set({
+			"pi.live": {
+				run: { taskId: 1, inputs: [], turns: 1 },
+				generation: {
+					attempt: 1,
+					message: {
+						role: "assistant",
+						timestamp: 2000,
+						content: [
+							{ type: "thinking", thinking: "Stopping service first." },
+							{ type: "text", text: "Stopping inferno.service briefly." },
+							{
+								type: "toolCall",
+								id: "c_after",
+								name: "bash",
+								arguments: { command: "systemctl stop inferno" },
+							},
+						],
+					},
+				},
+			},
+		});
+		flush();
+		const page = await pageStandIns({}, context);
+		try {
+			page.render(
+				<TranscriptContext value={shared}>
+					<Steps spot={{ conversation: ids.conversation("1"), run: "t:2000" }} />
+				</TranscriptContext>,
+			);
+			await waitFor(() => {
+				const thought = document.querySelector('[data-transcript-step="thought"]');
+				assert.ok(thought !== null);
+				assert.match(thought.textContent ?? "", /Stopping service first\./);
+			});
+			assert.equal(document.querySelector('[data-step="c_after"]'), null);
+			assert.deepEqual(page.errors, []);
+		} finally {
+			await page.close(context);
+		}
+	});
 });

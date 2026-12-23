@@ -77,6 +77,11 @@ export function shortArgument(call: CardCall): string | undefined {
 /** `call`'s status: its result's, else its slot's, else pending while its run goes on and interrupted after. */
 export function callStatus(call: CallRef, slot: LiveSlot | undefined, busy: boolean): CallStatus {
 	if (call.result !== undefined) return resultStatus(call.result);
+	return slotStatus(slot, busy);
+}
+
+/** A live slot's status, or pending while its run goes on and interrupted after. */
+export function slotStatus(slot: LiveSlot | undefined, busy: boolean): CallStatus {
 	switch (slot?.status) {
 		case "pending":
 			return "pending";

@@ -28,7 +28,7 @@ import {
 	useSyncExternalStore,
 } from "react";
 import { CallIcon, CallWords, Extra, NoteIcon, NoteWords, ThoughtIcon, ThoughtWords } from "../call-words.tsx";
-import { activityWords, callFailed, callStatus, cardCallOf } from "../cards.ts";
+import { activityWords, callFailed, callStatus, cardCallOf, slotStatus } from "../cards.ts";
 import { answerOf, entryTime, thoughtWords } from "../content.ts";
 import { type CallStatus, type CardCall, type ToolCard, type ToolCardEntry, ToolCards } from "../contract.web.ts";
 import type { LiveStore } from "../live-store.ts";
@@ -333,12 +333,13 @@ function StreamingCallWords(props: {
 	// Its own part of the streaming answer: the replica keeps an unchanged part's object, so a token of another call's
 	// arguments renders nothing here.
 	const part = useLiveSelection("answer", (answer) => streamingCallPart(answer, props.at, props.toolCall));
+	const status = useLiveSelection(`slot:${props.toolCall}`, (slot) => slotStatus(slot, true));
 	const call = useMemo<CardCall | undefined>(
 		() =>
 			part === undefined
 				? undefined
-				: { name: part.name, args: { kind: "object", value: part.arguments }, status: "pending", session },
-		[part, session],
+				: { name: part.name, args: { kind: "object", value: part.arguments }, status, session },
+		[part, status, session],
 	);
 	if (call === undefined) return null;
 	return (
