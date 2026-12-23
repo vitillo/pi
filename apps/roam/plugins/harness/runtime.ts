@@ -349,13 +349,11 @@ export function harnessRuntime(self: StoreSelf<PiRoamPrincipal>): void {
 			}
 			return false;
 		},
-		compactExternal: async (conversationId, instructions, context) => {
-			for (const hook of runHooks.value) {
-				if ((await hook.compact?.(conversationId, instructions, context)) === true) return true;
-			}
-			return false;
-		},
 		codemodeSandbox: () => workerSandbox(runtime.value.codemode),
+		codemodeMaxOutputTokens: () => {
+			const now = codemodeIn(chosen);
+			return now.kind === "on" ? now.maxOutputTokens : undefined;
+		},
 		ready,
 		submit: async (conversation, { text, requestId, author, whenBusy, mentions, entry, chat }, context) => {
 			if (entry !== undefined && RESERVED_KINDS.has(entry.kind))

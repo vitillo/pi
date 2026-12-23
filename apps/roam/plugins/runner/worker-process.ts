@@ -395,7 +395,11 @@ export class WorkerProcess {
 				return;
 			case "reload_failed":
 				this.#runs = { kind: "said", runs: message.runs };
-				if (message.deferred !== true) this.#reloaded?.(message);
+				if (message.deferred === true) {
+					reportError(`pi-roam runner: ${this.#session}: deferred reload failed`, message.error, this.#context);
+				} else {
+					this.#reloaded?.(message);
+				}
 				return;
 			case "ending":
 			case "deferred":

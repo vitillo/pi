@@ -5,7 +5,6 @@
 import type { CodemodeSandboxBase } from "@earendil-works/pi-codemode";
 import type {
 	CompactionSettings,
-	ConversationId,
 	HarnessSettings as DurableSettings,
 	EntryId,
 	Extension,
@@ -280,14 +279,10 @@ export type OpenHarness = {
 	env(location: LocationInput, context: Context): Promise<ExecutionEnv | undefined>;
 	/** Resolves an in-flight external backend approval waiting inside a running task. */
 	resolveApproval?(requestId: string, value: RequestSettledValue): boolean;
-	/** Runs external-backend compaction if handled by a registered `RunTaskHook`; returns `true` when handled. */
-	compactExternal?(
-		conversationId: ConversationId,
-		instructions: string | undefined,
-		context: Context,
-	): Promise<boolean>;
 	/** Creates a QuickJS code mode sandbox on the worker's script thread configuration. */
 	codemodeSandbox?(): CodemodeSandboxBase;
+	/** Current code mode output token budget (`undefined` when code mode is off or default). */
+	codemodeMaxOutputTokens?(): number | undefined;
 	/**
 	 * Waits until what the agent holds is applied, its parts are ready and their effects ran, and the settings are
 	 * applied: at most the harness's ready bound (past it, or on a failure, it goes on, reported), at once once the
@@ -329,18 +324,13 @@ export type OpenHarness = {
 export const SessionHarness = harnessPlugin.registry<OpenHarness, OpenHarness | undefined>("session", { version: 1 });
 
 /**
- * Custom run-task hook for external agent backends: creates a Durable task instead of `GenerationTask`, wakes
- * in-flight approval promises, and optionally intercepts manual `/compact`.
+ * Custom run-task hook for external agent backends: creates a Durable task instead of `GenerationTask` and wakes
+ * in-flight approval promises.
  */
 export type RunTaskHook = {
 	readonly taskKind: string;
 	readonly createTask: RunTaskCreator;
 	readonly resolveApproval?: (requestId: string, value: RequestSettledValue) => boolean;
-	readonly compact?: (
-		conversationId: ConversationId,
-		instructions: string | undefined,
-		context: Context,
-	) => Promise<boolean>;
 };
 
 /** Registered external run-task hooks (`RunTaskHook`). */

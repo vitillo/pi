@@ -61,7 +61,6 @@ import {
 	useSyncExternalStore,
 } from "react";
 import { ChatPending, DecideChatMode, useChatMode, useOtherSender } from "./chat-mode.tsx";
-import { compactAsked } from "./compact-command.ts";
 import { ComposerFooterImpl } from "./composer-footer.tsx";
 import {
 	Composer,
@@ -239,14 +238,6 @@ function Wired(
 		async (parts: readonly SendPart[], { whenBusy, to }: SendHow, ctx: Context) => {
 			// A replacement Composer may submit even while the built-in one disables Send.
 			if (pending) throw new Error(t("loading"));
-			// Without Configure the text goes to the agent as typed.
-			const asked = compactAsked(parts);
-			if (asked !== undefined && compact !== undefined) {
-				const result = await compact(asked);
-				// Refused: the composer puts the text back with the refusal's words.
-				if (result.kind === "failed") throw new Error(result.error);
-				return;
-			}
 			// An archived subagent is restored before it gets the message (a refused restore sends nothing).
 			if (restore?.kind === "archived") await restore.archive.archiveAgent({ conversation, archived: false }, ctx);
 			// After the messages handed into this conversation before it (a new session's first one, on its way).
@@ -254,7 +245,7 @@ function Wired(
 			// The send's request id (the worker drops a repeat of it), no stored id.
 			return sender.submit({ parts: [...parts], whenBusy, to, requestId: uuidv7() }, ctx);
 		},
-		[sender, restore, conversation, compact, host, session, pending, t],
+		[sender, restore, conversation, host, session, pending, t],
 	);
 	const mentions = useHeld(Mentions, { session, conversation }, NO_READ);
 	// Send's `check`: the reference's own method, one function while Send stays.

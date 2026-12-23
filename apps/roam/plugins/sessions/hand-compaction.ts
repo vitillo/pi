@@ -24,7 +24,6 @@ export async function compactByHand(
 	instructions?: string,
 ): Promise<void> {
 	await open.ready(context);
-	if ((await open.compactExternal?.(conversation.id, instructions, context)) === true) return;
 	const task = await conversation.compact(instructions, context);
 	const live = await open.durable.snapshot(LiveDoc, conversation.id, context);
 	if (live?.compactions?.some(({ trigger, taskId }) => trigger === "manual" && taskId < task) === true) {

@@ -6,6 +6,7 @@ import {
 	type Brand,
 	bool,
 	EpochMs,
+	editor,
 	type IdOf,
 	int,
 	listOf,
@@ -458,6 +459,7 @@ let allBuiltInKinds: readonly BuiltInModelProvider[] | undefined;
 export const CompatibleKind = providersPlugin.thing("compatible", {
 	implements: ModelProvider,
 	version: 2,
+	make: { atLeast: editor, for: "people" },
 	state: { source: LoginSourceInfo, problem: RequestProblem, ...CONFIG_STATE },
 	methods: CONFIG_METHODS,
 	ticks: CONFIG_TICKS,

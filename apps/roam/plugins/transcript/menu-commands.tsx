@@ -56,7 +56,6 @@ export const CompactContext: Command = {
 export function menuCommands(self: FacetSelf): void {
 	command(self, StopRun);
 	command(self, ChangeDetail);
-	command(self, CompactContext);
 }
 
 /**
