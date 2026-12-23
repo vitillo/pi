@@ -87,12 +87,8 @@ describe("the backup plugin's page side", { skip: BROWSER_SKIP }, () => {
 			// A fixed thing of Pi: no Remove or Delete in its Settings, the things layer's line saying why.
 			await w.shows("[data-things-fixed-line]");
 			assert.equal(await w.gone("[data-things-delete]"), true);
-			// Coming soon: the switch read only while off, saying why.
-			await browser.wait(`document.querySelector("[data-backup-enabled]")?.hasAttribute("data-disabled") === true`);
-			await browser.wait(
-				`document.querySelector("[data-backup-enabled]")?.closest("label")?.textContent?.includes("Coming soon") === true`,
-			);
-			await browser.screenshot(join(SHOTS, "backup-settings-soon-phone-light.png"));
+			// The switch is interactive while off so the owner can turn backup on.
+			await browser.wait(`document.querySelector("[data-backup-enabled]")?.hasAttribute("data-disabled") === false`);
 			await store.setEnabled(true, context);
 			await browser.wait(`document.querySelector("[data-backup-enabled]")?.hasAttribute("data-disabled") === false`);
 			assert.equal(

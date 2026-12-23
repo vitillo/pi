@@ -2,8 +2,8 @@
 // plugin's page): the things living in Pi the reader is let in on, each with its
 // kind's icon and whether it is in effect, and apart from them the model providers (the floor's slot, the strip's new
 // square). In effect is decided per kind Home knows: the Radius thing while the Pi is signed in to Radius (then with a
-// tick), the backup while it is on and has a target (off: coming soon, since backups can't be turned on yet; on
-// without a target: not set up), the public address while others reach the Pi somewhere, at a public base
+// tick), the backup while it is on and has a target (off or without a target: not set up),
+// the public address while others reach the Pi somewhere, at a public base
 // (`PublicBase`: Radius's remote access, on, or a host name of its own; else only on this device); every other thing
 // is in effect. Home's floor leaves out what
 // stands for a model provider and what a provider's sign-in brings in besides it (`useFloorThings`).
@@ -85,7 +85,7 @@ export function useGlobalThings(pi: WorkspaceId): GlobalThings {
 	// Both read on every path (a member read and never used is warned of).
 	const backupEnabled = backup.kind === "ready" ? backup.held.data.enabled : undefined;
 	const backupTarget = backup.kind === "ready" ? backup.held.data.target : undefined;
-	const backupOff = backupEnabled === false ? t("comingSoon") : backupTarget === null ? t("notSetUp") : undefined;
+	const backupOff = backupEnabled === false || backupTarget === null ? t("notSetUp") : undefined;
 	const publicBase = base.kind === "ready" ? base.held.data.base : undefined;
 	const addressOff = publicBase === null ? t("onlyThisDevice") : undefined;
 	return useMemo((): GlobalThings => {

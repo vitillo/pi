@@ -265,10 +265,12 @@ async function settingsFor(
 	readOnly: boolean,
 	locked?: readonly string[],
 	radius?: AccountState | "failed",
+	kinds?: readonly (typeof BackupKind | typeof RadiusAccount)[],
 ): Promise<PageStandIns> {
 	const page = await pageStandIns(
 		{
 			builtIns: ["things"],
+			...(kinds === undefined ? {} : { kinds }),
 			...(locked === undefined
 				? {}
 				: {
@@ -361,6 +363,13 @@ describe("the Radius target", () => {
 	let page: PageStandIns | undefined;
 	afterEach(() => page?.close(context));
 
+	it("hides the Radius option when pi.radius is not registered", async () => {
+		page = await settingsFor(true, false, false, [], undefined, [BackupKind]);
+		assert.ok(document.querySelector("[data-backup-radius]") === null);
+		assert.ok(document.querySelector("[data-backup-radius-setup]") === null);
+		assert.deepEqual(page.errors, []);
+	});
+
 	it("keeps a delegated manager's target choice without linking to a hidden account", async () => {
 		page = await settingsFor(false, true, false, []);
 		await page.screen.findByRole("button", { name: "Back up to your Radius account" });
@@ -434,15 +443,15 @@ describe("the backup thing's Settings part under a lock from the config files", 
 	});
 });
 
-describe("the switch while backups are coming soon", () => {
+describe("the backup enabled switch", () => {
 	let page: PageStandIns | undefined;
 	afterEach(() => page?.close(context));
 
-	it("draws the switch read only while backups are off, saying they are coming soon", async () => {
+	it("lets the owner turn backups on while off", async () => {
 		page = await settingsFor(true, false, false, []);
 		const toggle = document.querySelector("[data-backup-enabled]");
-		assert.equal(toggle?.hasAttribute("data-disabled"), true);
-		assert.match(toggle?.closest("label")?.textContent ?? "", /Coming soon: backups can't be turned on yet\./);
+		await waitFor(() => assert.equal(toggle?.hasAttribute("data-disabled"), false));
+		assert.doesNotMatch(toggle?.closest("label")?.textContent ?? "", /Coming soon/);
 		assert.deepEqual(page.errors, []);
 	});
 

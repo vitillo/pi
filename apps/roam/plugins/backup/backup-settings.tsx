@@ -5,11 +5,9 @@
 // While backups are on, for Pi's owner, a note to keep the recovery key, with the secrets plugin's row showing it
 // (`RecoveryKeyRow`). A field a lock from the config files fixes (`useLockedFields`) is read only, the lock's words
 // below: the switch, or the target with its Radius and Clear rows; nothing either while what the files fix loads.
-// Backups are coming soon: while off, the switch is read only and says so; one already on stays on and may be turned
-// off.
 
 import { Button, Stack, Text } from "@earendil-works/elanor-react";
-import { type FolderPath, idOf, thingsMessages, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { type FolderPath, idOf, ThingKindsView, thingsMessages, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import type { MachineId } from "@earendil-works/pi-roam/v1/environments";
 import type { Location } from "@earendil-works/pi-roam/v1/harness";
 import { RadiusAccount } from "@earendil-works/pi-roam/v1/radius";
@@ -113,12 +111,9 @@ export function BackupSettings({
 				<SwitchRow
 					checked={enabled}
 					data={{ "data-backup-enabled": "" }}
-					description={enabled ? undefined : t("enabledSoon")}
 					disabled={action.pending}
 					label={t("enabled")}
-					onChange={
-						fixed("enabled") || !enabled ? undefined : (on) => action.run((ctx) => manage.setEnabled(on, ctx))
-					}
+					onChange={fixed("enabled") ? undefined : (on) => action.run((ctx) => manage.setEnabled(on, ctx))}
 				/>
 				<ValueRow
 					control={
@@ -174,6 +169,9 @@ export function BackupSettings({
 	);
 }
 
+/** What `RadiusTarget` reads of the server's registered kinds. */
+const KINDS = ["kinds"] as const;
+
 /** Only the owner can sign the Pi in. A delegated manager can still choose a signed-in target. */
 function RadiusTarget({
 	workspace,
@@ -188,6 +186,10 @@ function RadiusTarget({
 	const me = useMe();
 	const links = useLinks();
 	// Backup and Radius connection are both fixed in Global. Its listing respects the reader's grants.
+	const kindsView = useHeld(ThingKindsView, {}, KINDS);
+	const kinds = kindsView.kind === "ready" ? kindsView.held.data.kinds : undefined;
+	const radiusDisabled =
+		kinds !== undefined && kinds[BackupKind.name] !== undefined && kinds[RadiusAccount.name] === undefined;
 	const listed = useThings(workspace, { kind: RadiusAccount });
 	const row = listed.kind === "ready" ? listed.rows[0] : undefined;
 	const account = useThing(RadiusAccount, workspace, row === undefined ? undefined : idOf(RadiusAccount, row), [
@@ -198,9 +200,9 @@ function RadiusTarget({
 		choose === undefined ? null : (
 			<ActionRow data={{ "data-backup-radius": "" }} disabled={pending} label={t("useRadius")} onChoose={choose} />
 		);
+	// When `pi.radius` is disabled, its kind is absent from ThingKindsView: hide the Radius backup option.
+	if (radiusDisabled || (row === undefined && kindsView.kind === "loading")) return null;
 	// Manage on Backup alone allows a target choice. Only a known sign-out should replace it with setup.
-	// When `pi.radius` is disabled, `listed` is ready with zero rows: hide the Radius backup option entirely.
-	if (row === undefined && listed.kind === "ready") return null;
 	if (row === undefined || account.kind !== "ready") {
 		const lookup = row === undefined ? listed : account;
 		if (pick === null || lookup.kind === "loading") return null;
