@@ -124,10 +124,10 @@ export function ThoughtWords({ streaming }: { readonly streaming: boolean }) {
 /** A note's icon (detail 1: a text calls follow, a step of its run): a speech bubble. */
 export const NoteIcon = ChatBubbleIcon;
 
-/** A note's words: "Note". */
-export function NoteWords() {
+/** A note's words: "Note" (or a caller-supplied label such as "Prompt" or "Result"). */
+export function NoteWords({ label }: { readonly label?: string }) {
 	const { t } = useMessages(messages);
-	return <span className={styles.verb}>{t("note")}</span>;
+	return <span className={styles.verb}>{label ?? t("note")}</span>;
 }
 
 /**

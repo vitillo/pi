@@ -34,7 +34,16 @@ import { CallIcon, CallWords, NoteIcon, NoteWords, ThoughtIcon, ThoughtWords, us
 import { callFailed, cardCallOf, liveNested, slotStatus, toolCallOf } from "./cards.ts";
 import { sharedRows } from "./committed-rows.ts";
 import { answerOf, entryTime } from "./content.ts";
-import type { CardCall, SidePartProps, StepsSpot, ToolCall, ToolCard, ToolDiagnostic } from "./contract.web.ts";
+import type {
+	CardCall,
+	SidePartProps,
+	StepsSpot,
+	StepsTimelineProps,
+	StepsTimelineStep,
+	ToolCall,
+	ToolCard,
+	ToolDiagnostic,
+} from "./contract.web.ts";
 import { ToolCards } from "./contract.web.ts";
 import { useConversationHold } from "./conversation-hold.ts";
 import type { ConversationModel, ConversationModels, Earlier } from "./conversation-model.ts";
@@ -440,7 +449,13 @@ function CallItem(props: {
 				: firstLine(input.code));
 	const { detail: Detail } = card ?? {};
 	return (
-		<Timeline.Item value={id} data-step={id} data-transcript-step={call.name} status={timelineStatus(call.status)}>
+		<Timeline.Item
+			value={id}
+			data-step={id}
+			data-step-kind="call"
+			data-transcript-step={call.name}
+			status={timelineStatus(call.status)}
+		>
 			<Timeline.Trigger
 				icon={<CallIcon card={card} call={call} />}
 				end={
@@ -502,7 +517,13 @@ const ThoughtStep = memo(function ThoughtStep(props: {
 	const { id, text, streaming } = props;
 	const first = firstWords(text);
 	return (
-		<Timeline.Item value={id} data-step={id} data-transcript-step="thought" status={streaming ? "running" : "done"}>
+		<Timeline.Item
+			value={id}
+			data-step={id}
+			data-step-kind="thought"
+			data-transcript-step="thought"
+			status={streaming ? "running" : "done"}
+		>
 			<Timeline.Trigger icon={<ThoughtIcon />}>
 				<Timeline.Title>
 					<ThoughtWords streaming={streaming} />
@@ -516,15 +537,20 @@ const ThoughtStep = memo(function ThoughtStep(props: {
 	);
 });
 
-/** A note's step (detail 1: a text calls follow): "Note", its first line, opening to the whole of it. */
-const NoteStep = memo(function NoteStep(props: { readonly id: string; readonly text: string }) {
-	const { id, text } = props;
+/** A note's step (detail 1: a text calls follow, or a labelled note in `StepsTimeline`): its label and first line. */
+const NoteStep = memo(function NoteStep(props: {
+	readonly id: string;
+	readonly text: string;
+	readonly label?: string;
+	readonly status?: "done" | "failed";
+}) {
+	const { id, text, label, status = "done" } = props;
 	const first = firstWords(text);
 	return (
-		<Timeline.Item value={id} data-step={id} data-transcript-step="note" status="done">
+		<Timeline.Item value={id} data-step={id} data-step-kind="note" data-transcript-step="note" status={status}>
 			<Timeline.Trigger icon={<NoteIcon />}>
 				<Timeline.Title>
-					<NoteWords />
+					<NoteWords label={label} />
 				</Timeline.Title>
 				{first === "" ? null : <Timeline.Description>{first}</Timeline.Description>}
 			</Timeline.Trigger>
@@ -533,6 +559,94 @@ const NoteStep = memo(function NoteStep(props: { readonly id: string; readonly t
 			</Timeline.Panel>
 		</Timeline.Item>
 	);
+});
+
+/**
+ * Standalone steps timeline (`StepsTimeline`): renders caller-supplied calls, thoughts, and notes with the exact same
+ * Timeline, ToolCards, file chips, code blocks, auto-open of running calls, and auto-scroll as `StepsView`.
+ */
+export function StepsTimelineView({ session, conversation, steps, active = false }: StepsTimelineProps) {
+	const mentions = useMemo(
+		() =>
+			new KnownMentions(
+				conversation === undefined
+					? { workspace: session, session }
+					: { workspace: session, session, conversation },
+			),
+		[session, conversation],
+	);
+	const [paths] = useState(() => new PathMentions());
+	const runningId = active
+		? steps.findLast((step) => step.kind === "call" && (step.status === "running" || step.status === "pending"))?.id
+		: undefined;
+	const [chosen, setChosen] = useState<string[]>();
+	const open = useMemo(() => chosen ?? (runningId === undefined ? [] : [runningId]), [chosen, runningId]);
+	const root = useRef<HTMLDivElement>(null);
+	useStepScroll(root, undefined, steps.length);
+	return (
+		<KnownMentionsContext value={mentions}>
+			<PathMentionsContext value={paths}>
+				<ChipsProvider>
+					<ConversationPathReader paths={paths} where={mentions.where} />
+					<div ref={root} className={styles.steps} data-transcript-steps="" onCopy={copyWithMentions}>
+						<Timeline.Root value={open} onValueChange={(value) => setChosen(value.map(String))}>
+							{steps.map((step) =>
+								step.kind === "call" ? (
+									<StandaloneCallStep key={step.id} session={session} step={step} />
+								) : step.kind === "thought" ? (
+									<ThoughtStep
+										key={step.id}
+										id={step.id}
+										text={step.text}
+										streaming={step.streaming === true}
+									/>
+								) : (
+									<NoteStep
+										key={step.id}
+										id={step.id}
+										text={step.text}
+										label={step.label}
+										status={step.status}
+									/>
+								),
+							)}
+						</Timeline.Root>
+					</div>
+				</ChipsProvider>
+			</PathMentionsContext>
+		</KnownMentionsContext>
+	);
+}
+
+const StandaloneCallStep = memo(function StandaloneCallStep({
+	session,
+	step,
+}: {
+	readonly session: SessionId;
+	readonly step: Extract<StepsTimelineStep, { readonly kind: "call" }>;
+}) {
+	const cards = useRegistry(ToolCards);
+	const card = cards?.get(step.name)?.value.card;
+	const { call, tool } = useMemo(() => {
+		const cardCall: CardCall = {
+			name: step.name,
+			args: step.args,
+			status: step.status,
+			session,
+		};
+		const toolCall: ToolCall = {
+			...cardCall,
+			toolCall: step.id,
+			...(step.status === "parked" ? { parked: true as const } : {}),
+			output: step.output,
+			...(step.details === undefined ? {} : { details: step.details }),
+			images: [],
+			diagnostics: step.diagnostics ?? [],
+			...(step.durationMs === undefined ? {} : { durationMs: step.durationMs }),
+		};
+		return { call: cardCall, tool: toolCall };
+	}, [session, step]);
+	return <CallItem id={step.id} card={card} call={call} tool={tool} />;
 });
 
 /** The streaming answer's thought, as it is written (only this re-renders per token). */

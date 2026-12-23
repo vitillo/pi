@@ -12,7 +12,7 @@ import { pageStandIns } from "@earendil-works/pi-roam/v1/testing/page";
 import type { EntryRecord, TranscriptItem } from "@earendil-works/pi-roam/v1/web";
 import { waitFor } from "@testing-library/dom";
 import { LiveStore } from "../live-store.ts";
-import { Steps } from "../steps-view.tsx";
+import { Steps, StepsTimelineView } from "../steps-view.tsx";
 import { TranscriptContext, type TranscriptShared, useLiveSlice } from "../transcript-context.ts";
 
 /** A live store flushed by the test, not by frames. */
@@ -391,6 +391,60 @@ describe("the steps view's run", () => {
 				assert.match(thought.textContent ?? "", /Stopping service first\./);
 			});
 			assert.equal(document.querySelector('[data-step="c_after"]'), null);
+			assert.deepEqual(page.errors, []);
+		} finally {
+			await page.close(context);
+		}
+	});
+
+	it("renders standalone StepsTimelineView with collapsed settled steps and auto-opened running call", async () => {
+		const page = await pageStandIns({}, context);
+		try {
+			page.render(
+				<StepsTimelineView
+					session={ids.session("session")}
+					conversation={ids.conversation("1")}
+					active={true}
+					steps={[
+						{ id: "p1", kind: "note", label: "Prompt", text: "Audit the vision encoder" },
+						{ id: "t1", kind: "thought", text: "Inspecting vision.rs first." },
+						{
+							id: "c1",
+							kind: "call",
+							name: "read",
+							args: { kind: "object", value: { path: "/repo/src/vision.rs", offset: 1, limit: 50 } },
+							status: "done",
+							output: "fn encode() {}",
+							durationMs: 120,
+						},
+						{
+							id: "c2",
+							kind: "call",
+							name: "bash",
+							args: { kind: "object", value: { command: "cargo test" } },
+							status: "running",
+							output: "running 4 tests",
+						},
+					]}
+				/>,
+			);
+			await waitFor(() => {
+				assert.ok(document.querySelector("[data-transcript-steps]") !== null);
+				assert.equal(document.querySelectorAll('[data-step-kind="call"]').length, 2);
+			});
+			// Settled read call is collapsed by default; running bash call is auto-opened while active.
+			const readStep = document.querySelector('[data-step="c1"]');
+			const bashStep = document.querySelector('[data-step="c2"]');
+			assert.ok(readStep !== null && bashStep !== null);
+			assert.equal(readStep.getAttribute("data-open"), null);
+			assert.notEqual(bashStep.getAttribute("data-open"), null);
+			assert.match(document.querySelector('[data-step="p1"]')?.textContent ?? "", /Prompt/);
+			// Clicking the settled read call opens it to reveal its output.
+			await page.user.click(page.screen.getByRole("button", { name: /^read \/repo\/src\/vision\.rs/ }));
+			await waitFor(() => {
+				assert.notEqual(document.querySelector('[data-step="c1"]')?.getAttribute("data-open"), null);
+				assert.match(document.querySelector('[data-step="c1"]')?.textContent ?? "", /fn encode/);
+			});
 			assert.deepEqual(page.errors, []);
 		} finally {
 			await page.close(context);

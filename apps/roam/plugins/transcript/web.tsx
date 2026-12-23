@@ -44,6 +44,7 @@ import {
 	type SidePartProps,
 	StepsPane,
 	type StepsSpot,
+	StepsTimeline,
 	sidePart,
 	ThingItem,
 	type ToolCardEntry,
@@ -74,7 +75,7 @@ import { SessionComposerView } from "./session-composer.tsx";
 import { composedSessionParts } from "./session-parts.ts";
 import { SessionScreen, sessionRoute } from "./session-view.tsx";
 import { stepsRoute } from "./steps-route.ts";
-import { StepsView } from "./steps-view.tsx";
+import { StepsTimelineView, StepsView } from "./steps-view.tsx";
 import { ThingItemPart } from "./thing-item.tsx";
 import { type TranscriptParts, TranscriptView } from "./transcript-view.tsx";
 
@@ -107,6 +108,7 @@ export default defineFacet((host, self) => {
 		componentOf(PathChip, PathChipPart),
 		componentOf(ThingItem, ThingItemPart),
 		componentOf(MessageMention, MessageMentionPart),
+		componentOf(StepsTimeline, StepsTimelineView),
 	]);
 	toolCard(self, CODEMODE_TOOL, { ...codemodeWords, detail: ScriptDetail });
 	requestEntries(self);

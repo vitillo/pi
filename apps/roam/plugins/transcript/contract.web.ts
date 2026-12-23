@@ -944,6 +944,47 @@ export type StepsSpot = { readonly conversation: ConversationKey; readonly run: 
  */
 export const StepsPane = transcriptWeb.sidePart<StepsSpot | undefined>("steps");
 
+/** One step drawn by `StepsTimeline`: a tool call, a thought, or a note (e.g. prompt, commentary, or result). */
+export type StepsTimelineStep =
+	| {
+			readonly id: string;
+			readonly kind: "call";
+			readonly name: string;
+			readonly args: CardArgs;
+			readonly status: CallStatus;
+			readonly output: string;
+			readonly details?: JsonValue;
+			readonly diagnostics?: readonly ToolDiagnostic[];
+			readonly durationMs?: number;
+	  }
+	| {
+			readonly id: string;
+			readonly kind: "thought";
+			readonly text: string;
+			readonly streaming?: boolean;
+	  }
+	| {
+			readonly id: string;
+			readonly kind: "note";
+			readonly text: string;
+			readonly label?: string;
+			readonly status?: "done" | "failed";
+	  };
+
+/** What `StepsTimeline` takes: a session, optional conversation for file-chip resolution, its steps, and whether active. */
+export type StepsTimelineProps = {
+	readonly session: SessionId;
+	readonly conversation?: ConversationKey;
+	readonly steps: readonly StepsTimelineStep[];
+	readonly active?: boolean;
+};
+
+/**
+ * Reusable steps timeline rendered with the exact same Timeline, ToolCards, file chips, and code blocks as `StepsPane`,
+ * for plugins that present external/native runs (such as vendor subagents) without a Durable conversation feed.
+ */
+export const StepsTimeline = transcriptWeb.component<StepsTimelineProps>("steps-timeline");
+
 /**
  * Every plugin's session parts, in plugin order (by plugin name); a `part` contributed twice keeps the first, the
  * second reported. Each app that shows a session picks from it as it decides: the coding app's session frame shows
