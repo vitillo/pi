@@ -148,11 +148,10 @@ function ContextRows({
 		<>
 			<RowNote>{t("toolsNote")}</RowNote>
 			<RowList data={{ "data-context-switches": "" }}>
-				{CONTEXT_TOOLS.map((tool) => (
+				{CONTEXT_TOOLS.filter((tool) => tool !== "handoff").map((tool) => (
 					<Row
 						checked={!fields.disabled.includes(tool)}
 						data={{ "data-context-switch": tool }}
-						description={tool === "handoff" ? t("toolHandoffLine") : undefined}
 						key={tool}
 						label={t(LABELS[tool])}
 						onChange={onSwitch === undefined ? undefined : (on) => onSwitch(tool, on)}

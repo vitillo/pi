@@ -138,8 +138,13 @@ function Face({
 	// the face), never of the place's `info`: a rename renders the head alone.
 	const managedRows = managed.kind === "ready" ? managed.rows : undefined;
 	const rows = useMemo(
-		() => (omitKinds === undefined ? managedRows : managedRows?.filter((row) => !omitKinds.has(row.kind))),
-		[managedRows, omitKinds],
+		() =>
+			managedRows?.filter(
+				(row) =>
+					(omitKinds === undefined || !omitKinds.has(row.kind)) &&
+					!(row.fixed && kinds !== undefined && kinds[row.kind] === undefined),
+			),
+		[managedRows, omitKinds, kinds],
 	);
 	const kind = info?.kind;
 	const face = useMemo(

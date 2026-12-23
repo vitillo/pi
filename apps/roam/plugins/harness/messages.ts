@@ -88,9 +88,10 @@ export const messages = harnessPlugin.messages({
 		tickCodemodeEdit: "Switch code mode and change its budget",
 		codemodeNote: "Agents write scripts to use several tools in one step and return only the results they need.",
 		codemodeSwitch: "Use tools in scripts",
-		codemodeSwitchLine: "Most tools require code mode. Turn it off to keep only tools agents can call directly.",
+		codemodeSwitchLine:
+			"Exposes workspace, plugin, MCP, and remote SSH tools through code mode. Turn it off to disable them.",
 		codemodeBudget: "Default output limit",
-		codemodeBudgetLine: "Agents can request a different limit for each script.",
+		codemodeBudgetLine: "Caps inline script output returned to the model; larger results spill to paged reads.",
 		tokens: (count: number) => `${formatNumber(count)} tokens`,
 		// The things tools' cards: a call's words, a name it was given placed by the language; a run's summary's part
 		// as it reads first among the parts or later ("Archived 2", "…, archived 2").
