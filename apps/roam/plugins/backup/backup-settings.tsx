@@ -199,6 +199,8 @@ function RadiusTarget({
 			<ActionRow data={{ "data-backup-radius": "" }} disabled={pending} label={t("useRadius")} onChoose={choose} />
 		);
 	// Manage on Backup alone allows a target choice. Only a known sign-out should replace it with setup.
+	// When `pi.radius` is disabled, `listed` is ready with zero rows: hide the Radius backup option entirely.
+	if (row === undefined && listed.kind === "ready") return null;
 	if (row === undefined || account.kind !== "ready") {
 		const lookup = row === undefined ? listed : account;
 		if (pick === null || lookup.kind === "loading") return null;
