@@ -88,6 +88,68 @@
 	}
 }
 
+/* Inline comment preview and edit trigger inside a composer quote chip. */
+.quoteComment {
+	color: var(--semantic-color-text-primary);
+}
+
+.quoteEditButton {
+	display: inline-flex;
+	flex: none;
+	align-items: center;
+	justify-content: center;
+	margin: 0;
+	margin-inline-start: var(--semantic-dimension-space-gap-xx-small);
+	border: 0;
+	border-radius: var(--semantic-dimension-radius-small);
+	padding: 2px;
+	background: none;
+	color: var(--semantic-color-icon-secondary);
+	cursor: pointer;
+}
+
+.quoteEditButton svg {
+	inline-size: var(--semantic-dimension-size-icon-small, 14px);
+	block-size: var(--semantic-dimension-size-icon-small, 14px);
+}
+
+@media (hover: hover) {
+	.quoteEditButton:hover {
+		background: var(--semantic-color-background-fill-ghost-neutral-hover);
+		color: var(--semantic-color-icon-primary);
+	}
+}
+
+.quoteEditButton:focus-visible {
+	outline: var(--semantic-dimension-border-width-focus-ring) solid var(--semantic-color-focus-ring);
+	outline-offset: 1px;
+}
+
+.quoteEditorPopup {
+	display: flex;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-small);
+	inline-size: min(24rem, calc(100vw - 16px));
+	padding: var(--semantic-dimension-space-padding-small);
+}
+
+.quoteEditorExcerpt {
+	display: -webkit-box;
+	-webkit-line-clamp: 3;
+	-webkit-box-orient: vertical;
+	overflow: hidden;
+	padding-inline-start: var(--semantic-dimension-space-padding-small);
+	border-inline-start: var(--semantic-dimension-border-width-medium) solid var(--semantic-color-border-secondary);
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-secondary);
+}
+
+.quoteEditorActions {
+	display: flex;
+	justify-content: flex-end;
+	gap: var(--semantic-dimension-space-gap-small);
+}
+
 /*
  * The suggestions' popup at most as tall as two full groups on a desktop (`PER_GROUP.desktop` rows each), as Elanor's
  * Dropdown caps its list at ten rows: ten rows (a line and the item's block padding), two group headings (a line and

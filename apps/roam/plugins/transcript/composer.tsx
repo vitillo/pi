@@ -56,6 +56,7 @@ import {
 	type Message,
 	type MessageChip,
 	pastedValue,
+	quoteBaseId,
 	quotedValue,
 	renderChip,
 	spokenLabel,
@@ -294,6 +295,15 @@ function PersonComposer(props: ComposerProps & { readonly person: PersonId }) {
 				if (composer === null) return;
 				const value = quotedValue(quote, composer.getValue());
 				if (value.length > 0) composer.insert(value, { startLine: true });
+				if (quote.kind === "selection") {
+					if (quote.send === true) {
+						sendAs("steer");
+						return;
+					}
+					// An inline comment was already written on the selection: stay in the transcript so the reader can
+					// highlight and annotate additional passages without losing their place.
+					if (quote.comment !== undefined && quote.comment.trim() !== "") return;
+				}
 				// Not `focusText`: focus on a touch screen too, as the person asked to reply (spec, "Focus and keyboard").
 				composer.focus({ at: "caret" });
 			},
@@ -308,7 +318,7 @@ function PersonComposer(props: ComposerProps & { readonly person: PersonId }) {
 				if (!touch) actions.current?.focus({ at: "end" });
 			},
 		}),
-		[attachable, focusText, store, touch],
+		[attachable, focusText, sendAs, store, touch],
 	);
 	// A queued message taken back to edit: the focus to the field's end, on a touch screen too, as the person asked to
 	// edit. The focus given back by a control of the transcript that went (a compaction's Cancel): at the caret, not on
@@ -495,7 +505,23 @@ const DraftRoot = memo(function DraftRoot(props: {
 	const value = useSyncExternalStore(store.subscribe, () => store.read().value);
 	const marked = useSyncExternalStore(marks.subscribe, marks.read);
 	useEffect(() => marks.track(value), [marks, value]);
-	const place = useMemo(() => ({ where, marks: marked, uploads }), [where, marked, uploads]);
+	const editQuote = useCallback(
+		(id: string, comment: string | undefined) => {
+			const trimmed = comment?.trim();
+			// Elanor compares chips by `id` (`sameValue`), so updating a chip's payload bumps its revision suffix.
+			const nextId = `${quoteBaseId(id)}#${crypto.randomUUID().slice(0, 8)}`;
+			const next = store.read().value.map((segment) => {
+				if (!Composer.isChip(segment) || segment.kind !== "quote" || segment.id !== id) return segment;
+				const { comment: _previous, ...rest } = segment;
+				return trimmed === undefined || trimmed === ""
+					? { ...rest, id: nextId }
+					: { ...rest, id: nextId, comment: trimmed };
+			});
+			store.edit(next);
+		},
+		[store],
+	);
+	const place = useMemo(() => ({ where, marks: marked, uploads, editQuote }), [where, marked, uploads, editQuote]);
 	const describe = (chip: MessageChip): string => {
 		switch (chip.kind) {
 			case "mention": {

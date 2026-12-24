@@ -3,14 +3,21 @@
 // Backspace selects a paste, a quote or an upload first, as each is costly to lose. The callbacks are module-level:
 // the prompt renders every chip again when one changes identity.
 
-import { Chip, Composer, type ComposerValue } from "@earendil-works/elanor-react";
-import { arr, type JsonValue, lit, obj, type Static, str, union } from "@earendil-works/pi-roam/v1";
+import { Button, Chip, Composer, type ComposerValue, Text, TextArea } from "@earendil-works/elanor-react";
+import { arr, type JsonValue, lit, obj, opt, type Static, str, union } from "@earendil-works/pi-roam/v1";
 import type { SentMention } from "@earendil-works/pi-roam/v1/harness";
 import { type MentionPart, type MentionWhere, PartyMention } from "@earendil-works/pi-roam/v1/mentions";
 import type { SendPart } from "@earendil-works/pi-roam/v1/sessions";
-import { DescriptionIcon, UploadFileIcon, useMessages } from "@earendil-works/pi-roam/v1/web";
+import {
+	DescriptionIcon,
+	EditIcon,
+	Popover,
+	UploadFileIcon,
+	useMessages,
+	usePopup,
+} from "@earendil-works/pi-roam/v1/web";
 import { MentionChip, type MentionParts } from "@earendil-works/pi-roam/v1/web/mentions";
-import { createContext, type ReactNode, use, useSyncExternalStore } from "react";
+import { createContext, type KeyboardEvent, type ReactNode, use, useState, useSyncExternalStore } from "react";
 import styles from "./composer.module.css";
 import type { Quote } from "./contract.web.ts";
 import { MentionChipView, WithTooltip } from "./mention-chip.tsx";
@@ -23,11 +30,12 @@ import type { DraftUploads } from "./uploads.ts";
 const PasteChip = obj({ kind: lit("paste"), id: str(), label: str(), text: str() });
 
 /**
- * A long answer quoted whole, sent as a Markdown quote of `text`. `label` is the start of `text` as plain text on one
- * line: what the chip shows; its select and remove announcements say only its start (`spokenLabel`). `id` is
- * `quote:<answer key>`, so an answer is quoted once.
+ * A quoted answer or passage, sent as a Markdown blockquote of `text` (and followed by `comment` as its own paragraph
+ * when annotated). `label` is the start of `text` as plain text on one line: what the chip shows; its select and
+ * remove announcements say only its start (`spokenLabel`). For whole answers, `id` is `quote:<answer key>`, so an
+ * answer is quoted once.
  */
-const QuoteChip = obj({ kind: lit("quote"), id: str(), label: str(), text: str() });
+const QuoteChip = obj({ kind: lit("quote"), id: str(), label: str(), text: str(), comment: opt(str()) });
 
 /**
  * A file from this browser while it uploads (or failed to): `label` is the file's name; how it goes is the draft's
@@ -67,7 +75,12 @@ export function toParts(value: Message): SendPart[] {
 		} else if (segment.kind === "quote") {
 			const before = text.trimEnd();
 			const paragraph = before !== "" || parts.length > 0;
-			text = `${before}${paragraph ? "\n\n" : ""}${blockquote(segment.text)}\n\n`;
+			const comment = segment.comment?.trim();
+			const body =
+				comment === undefined || comment === ""
+					? `${blockquote(segment.text)}\n\n`
+					: `${blockquote(segment.text)}\n\n${comment}\n\n`;
+			text = `${before}${paragraph ? "\n\n" : ""}${body}`;
 			afterQuote = true;
 		} else if (segment.kind === "paste") {
 			text += segment.text;
@@ -169,21 +182,52 @@ export function pastedValue(text: string, label: (lines: number) => string, copi
 /** A quote chip's label is the start of its text, up to this many characters (as many as Max's chip shows). */
 const LABEL_CHARACTERS = 200;
 
-/**
- * What `quote` inserts into `draft`: its Markdown quote, then a new paragraph; a long answer as its chip, then a line
- * break; nothing when that answer's chip is there already (spec, "Chips and quotes": once per answer).
- */
-export function quotedValue(quote: Quote, draft: Message): Message {
-	if (quote.kind === "text" || quotedInText(quote.markdown)) return [`${blockquote(quote.markdown)}\n\n`];
-	const id = `quote:${quote.key}`;
-	if (draft.some((segment) => Composer.isChip(segment) && segment.id === id)) return [];
-	const text = quote.markdown.trim();
+/** Label budgets when a quote chip also carries an inline comment preview. */
+const COMMENTED_LABEL_CHARACTERS = 48;
+const COMMENT_PREVIEW_CHARACTERS = 80;
+
+/** Plain-text single-line preview label for a quoted Markdown passage. */
+function quoteLabel(text: string): string {
 	// The label needs only the start: stripping a whole long answer is costly (a 130 KB line of JSON took 160 ms).
 	// Drops a lone high surrogate the cut may leave at the end.
 	const head = text.slice(0, 4 * LABEL_CHARACTERS).replace(/[\uD800-\uDBFF]$/, "");
 	// An answer of only an image without alt text or a rule has no plain text: show its Markdown instead.
 	const plain = plainLine(head) || head.replace(/\s+/g, " ");
-	return [{ kind: "quote", id, label: cut(plain, LABEL_CHARACTERS), text }, "\n"];
+	return cut(plain, LABEL_CHARACTERS);
+}
+
+/** Stable base id of a quote chip without any `#<rev>` edit revision suffix. */
+export function quoteBaseId(id: string): string {
+	return id.split("#", 1)[0]!;
+}
+
+/**
+ * What `quote` inserts into `draft`: its Markdown quote, then a new paragraph; a long answer or annotated selection as
+ * its chip, then a line break; nothing when that answer's chip is there already (spec, "Chips and quotes": once per
+ * answer).
+ */
+export function quotedValue(quote: Quote, draft: Message): Message {
+	if (quote.kind === "text") return [`${blockquote(quote.markdown)}\n\n`];
+	if (quote.kind === "selection") {
+		const text = quote.markdown.trim();
+		if (text === "") return [];
+		const comment = quote.comment?.trim();
+		return [
+			{
+				kind: "quote",
+				id: `quote:selection:${crypto.randomUUID()}`,
+				label: quoteLabel(text),
+				text,
+				...(comment === undefined || comment === "" ? {} : { comment }),
+			},
+			"\n",
+		];
+	}
+	if (quotedInText(quote.markdown)) return [`${blockquote(quote.markdown)}\n\n`];
+	const id = `quote:${quote.key}`;
+	if (draft.some((segment) => Composer.isChip(segment) && quoteBaseId(segment.id) === id)) return [];
+	const text = quote.markdown.trim();
+	return [{ kind: "quote", id, label: quoteLabel(text), text }, "\n"];
 }
 
 /**
@@ -274,10 +318,15 @@ function tooltipText(text: string): string {
 }
 
 /**
- * Where the composer's chips are, which of its mentions the agent can't read (by chip id) and how its uploads go: its
- * mention and upload chips read it to draw themselves.
+ * Where the composer's chips are, which of its mentions the agent can't read (by chip id), how its uploads go, and how
+ * a quote chip's inline comment is updated: its mention, upload, and quote chips read it to draw themselves.
  */
-export type ChipPlace = { readonly where: MentionWhere; readonly marks: Marks; readonly uploads: DraftUploads };
+export type ChipPlace = {
+	readonly where: MentionWhere;
+	readonly marks: Marks;
+	readonly uploads: DraftUploads;
+	readonly editQuote?: ((id: string, comment: string | undefined) => void) | undefined;
+};
 
 /** The composer's `ChipPlace`, provided around its prompt. */
 export const ChipPlaceContext = createContext<ChipPlace | undefined>(undefined);
@@ -317,24 +366,115 @@ function ChipView(props: { readonly chip: MessageChip }) {
 		case "upload":
 			return place === undefined ? chip.label : <UploadChipView chip={chip} uploads={place.uploads} />;
 		case "quote":
-			return (
-				<WithTooltip
-					render={<Chip.Root data-chip-kind="quote" density="compact" variant="soft" />}
-					tooltip={tooltipText(chip.text)}
-				>
-					<Chip.Icon>
-						<DescriptionIcon />
-					</Chip.Icon>
-					<Chip.Label>
-						<span className={styles.quoteLead}>{t("quoted")}</span>
-						<span aria-hidden="true" className={styles.quoteLeadShort}>
-							{t("quotedShort")}
-						</span>
-					</Chip.Label>
-					<Chip.Label render={<q />}>{chip.label}</Chip.Label>
-				</WithTooltip>
-			);
+			return <QuoteChipView chip={chip} editQuote={place?.editQuote} />;
 	}
+}
+
+/** A quote chip in the composer, with an inline comment preview and a popover editor to add or update its comment. */
+function QuoteChipView({
+	chip,
+	editQuote,
+}: {
+	readonly chip: Static<typeof QuoteChip>;
+	readonly editQuote: ((id: string, comment: string | undefined) => void) | undefined;
+}) {
+	const { t } = useMessages(messages);
+	const popup = usePopup();
+	const [draft, setDraft] = useState(chip.comment ?? "");
+	const comment = chip.comment?.trim();
+	const hasComment = comment !== undefined && comment !== "";
+	const tooltip = hasComment ? `${tooltipText(chip.text)}\n\n${comment}` : tooltipText(chip.text);
+	const save = () => {
+		editQuote?.(chip.id, draft);
+		popup.onOpenChange(false);
+	};
+	const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+		if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+		if (event.key === "Enter" && !event.shiftKey && !event.altKey) {
+			event.preventDefault();
+			save();
+		} else if (event.key === "Escape") {
+			event.preventDefault();
+			popup.onOpenChange(false);
+		}
+	};
+	return (
+		<WithTooltip render={<Chip.Root data-chip-kind="quote" density="compact" variant="soft" />} tooltip={tooltip}>
+			<Chip.Icon>
+				<DescriptionIcon />
+			</Chip.Icon>
+			<Chip.Label>
+				<span className={styles.quoteLead}>{t("quoted")}</span>
+				<span aria-hidden="true" className={styles.quoteLeadShort}>
+					{t("quotedShort")}
+				</span>
+			</Chip.Label>
+			<Chip.Label render={<q />}>{hasComment ? cut(chip.label, COMMENTED_LABEL_CHARACTERS) : chip.label}</Chip.Label>
+			{hasComment ? (
+				<>
+					<Chip.Separator />
+					<Chip.Label className={styles.quoteComment} data-quote-comment="">
+						{cut(comment.replace(/\s+/g, " "), COMMENT_PREVIEW_CHARACTERS)}
+					</Chip.Label>
+				</>
+			) : null}
+			{editQuote === undefined ? null : (
+				<Popover.Root popup={popup}>
+					<Popover.Trigger
+						render={
+							<button
+								aria-label={hasComment ? t("editQuoteComment") : t("addQuoteComment")}
+								className={styles.quoteEditButton}
+								data-quote-edit=""
+								onClick={(event) => {
+									event.stopPropagation();
+									if (!popup.open) setDraft(chip.comment ?? "");
+								}}
+								onPointerDown={(event) => event.stopPropagation()}
+								type="button"
+							/>
+						}
+					>
+						<EditIcon />
+					</Popover.Trigger>
+					<Popover.Portal>
+						<Popover.Positioner align="start" side="top" sideOffset={6}>
+							<Popover.Popup
+								aria-label={hasComment ? t("editQuoteComment") : t("addQuoteComment")}
+								className={styles.quoteEditorPopup}
+								data-quote-editor=""
+								onPointerDown={(event) => event.stopPropagation()}
+							>
+								<Text className={styles.quoteEditorExcerpt}>{tooltipText(chip.text)}</Text>
+								<TextArea
+									aria-label={t("quoteCommentLabel")}
+									autoFocus
+									data-quote-editor-input=""
+									onKeyDown={onKeyDown}
+									onValueChange={(value: string) => setDraft(value)}
+									placeholder={t("quoteCommentPlaceholder")}
+									value={draft}
+								/>
+								<div className={styles.quoteEditorActions}>
+									<Button
+										density="compact"
+										hierarchy="tertiary"
+										onClick={() => popup.onOpenChange(false)}
+										type="button"
+									>
+										{t("cancel")}
+									</Button>
+									<Button data-quote-editor-save="" density="compact" onClick={save} type="button">
+										{t("save")}
+									</Button>
+								</div>
+							</Popover.Popup>
+						</Popover.Positioner>
+					</Popover.Portal>
+				</Popover.Root>
+			)}
+		</WithTooltip>
+	);
 }
 
 /**

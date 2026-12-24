@@ -406,7 +406,12 @@ export type Quote =
 	 * A whole answer, named by `key`: in the text when short (the composer's rule), else as a quote chip, once per
 	 * `key`.
 	 */
-	| { readonly kind: "answer"; readonly key: string; readonly markdown: string };
+	| { readonly kind: "answer"; readonly key: string; readonly markdown: string }
+	/**
+	 * A passage selected from the transcript, with an optional comment or question attached: inserted as an editable
+	 * quote chip so multiple annotated quotes stay compact in the composer; `send: true` submits right after inserting.
+	 */
+	| { readonly kind: "selection"; readonly markdown: string; readonly comment?: string; readonly send?: boolean };
 
 /**
  * The composer (see `ComposerProps`), on Elanor's `Composer`: words and chips (mentions of every mention type, long

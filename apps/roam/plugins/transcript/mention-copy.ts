@@ -31,6 +31,23 @@ export function keepChip(element: Element | null, chip: CopiedChip): void {
 	if (element !== null) copies.set(element, chip);
 }
 
+/**
+ * The text of `selection` inside `root`, with any sent mention chips (`data-mention-copy`) resolved to their copy text
+ * (a file's full path, else `@<label>`). Leaves the DOM, scroll positions, and selection intact.
+ */
+export function selectedTextWithMentions(root: HTMLElement, selection: Selection): string {
+	if (selection.rangeCount < 1 || selection.isCollapsed) return "";
+	const range = selection.getRangeAt(0);
+	const chips = [...root.querySelectorAll<HTMLElement>("[data-mention-copy]")].filter((chip) =>
+		range.intersectsNode(chip),
+	);
+	if (chips.length > 0 && startsNextBlock(chips.at(-1)!, range)) chips.pop();
+	if (chips.length === 0) return selection.toString();
+	return copiedParts(chips, range, selection)
+		.map((part) => (typeof part === "string" ? part : part.copy))
+		.join("");
+}
+
 /** `onCopy` of an element holding sent chips (`data-mention-copy`): the selection's text, each chip as its copy. */
 export function copyWithMentions(event: ClipboardEvent<HTMLElement>): void {
 	const selection = window.getSelection();

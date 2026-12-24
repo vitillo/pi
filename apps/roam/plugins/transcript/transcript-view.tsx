@@ -70,6 +70,7 @@ import {
 	type TailRow,
 	tailRows,
 } from "./rows.ts";
+import { SelectionQuote } from "./selection-quote.tsx";
 import { SendersContext, useSenders } from "./senders.ts";
 import { ShownTracker } from "./shown.ts";
 import { StepsSheet } from "./steps-sheet.tsx";
@@ -429,6 +430,7 @@ function Conversation(
 	const pictureUrls = useMemo(() => new PictureUrls(model.feed), [model.feed]);
 	useEffect(() => () => pictureUrls.close(), [pictureUrls]);
 	// The viewer's focus on close when its picture's row left the list: the transcript's scroller.
+	const section = useRef<HTMLElement | null>(null);
 	const scroller = useRef<HTMLElement | null>(null);
 	const finalFocus = useCallback(() => scroller.current, []);
 	const shared = useMemo<TranscriptShared>(
@@ -497,6 +499,7 @@ function Conversation(
 					    Marker announce a run's line and a marker themselves, and inside a live region they would be read
 					    twice. */}
 								<section
+									ref={section}
 									className={styles.transcript}
 									aria-label={t("sessionView")}
 									data-transcript={conversation}
@@ -520,6 +523,9 @@ function Conversation(
 											shown.root(element);
 										}}
 									/>
+									{quote === undefined ? null : (
+										<SelectionQuote container={section} onQuote={quote} scroller={scroller} />
+									)}
 								</section>
 							</StepsSheet>
 						</ChipsProvider>
