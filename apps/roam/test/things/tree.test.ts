@@ -329,6 +329,11 @@ describe("a fixed thing", () => {
 			"invalid fixedStays",
 		);
 		assert.deepEqual(placesOf(fixed), [seededRoom]);
+
+		// Once its kind is no longer served by any plugin, an authorized removal cleans up the orphaned fixed thing.
+		await store.remove({ workspace: seededRoom, thing: fixed }, context);
+		assert.deepEqual(placesOf(fixed), []);
+		assert.equal(w.rows("things").filter((row) => row.thing === fixed).length, 0);
 	});
 
 	it("goes with its workspace: the room's removal removes it and runs its `deleted`", async () => {

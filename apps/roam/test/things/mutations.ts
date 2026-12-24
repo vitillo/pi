@@ -9442,8 +9442,8 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "placeAtLeast: a bare row offers Move only where the caller reaches its kind's rung",
 		file: "src/things/list-rows.ts",
-		find: "places && given.at === here.workspace && !row.fixed",
-		replace: "given.at === here.workspace && !row.fixed",
+		find: "places && given.at === here.workspace && !fixed",
+		replace: "given.at === here.workspace && !fixed",
 		tests: [WORKSPACE_OBJECT],
 		fails: "an Editor: neither opened nor managed, no row",
 	},

@@ -833,10 +833,11 @@ export function removeRefusal(
 	c: Reads,
 	{ workspace, thing }: { workspace: WorkspaceId; thing: ThingId },
 	caller: Caller | undefined,
+	registered = true,
 ): void {
 	const row = c.things.get({ thing });
 	if (row === undefined || !livesAt(c, workspace, thing)) throw notHere(thing, workspace);
-	if (row.fixed) throw fixedStays(thing);
+	if (row.fixed && registered) throw fixedStays(thing);
 	const kept = keptFromColumns(row);
 	if (kept !== null && caller !== undefined && caller.kind !== "server") throw keptStays(thing, kept);
 }

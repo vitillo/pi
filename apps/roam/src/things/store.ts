@@ -1281,7 +1281,9 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 									throw keptChanged(args.thing);
 								if (!makeStore.configCurrent(kept.file, kept.generation)) throw staleConfig(kept.file);
 							}
-							removeRefusal(asks.reads, args, caller);
+							const targetRow = asks.reads.things.get({ thing: args.thing });
+							const kindRegistered = targetRow === undefined ? true : kindTable().has(targetRow.kind);
+							removeRefusal(asks.reads, args, caller, kindRegistered);
 							// Every removal, server code's too: a thing a locked switch keeps stays (target §4, "Policy").
 							const held = keptRefusal(policy.now!, args.thing, "thing");
 							if (held !== undefined) throw held;

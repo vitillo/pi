@@ -239,6 +239,7 @@ export function thingRow(
 	places: boolean,
 ): ThingListRow {
 	const kinds = r.kinds();
+	const available = kinds.versionOf(row.kind) > 0;
 	return {
 		thing: row.thing,
 		kind: row.kind,
@@ -250,9 +251,9 @@ export function thingRow(
 		// it.
 		level: here.depths.size - 1 - here.depths.get(at)!,
 		hidden,
-		available: kinds.versionOf(row.kind) > 0,
+		available,
 		letIn: true,
-		fixed: row.fixed,
+		fixed: row.fixed && available,
 		kept: keptFromColumns(row),
 		// Listed while blocked only as a manager's bare row, or a kind no plugin registers (unavailable).
 		blocked: r.rules.blocked(row) ?? null,
@@ -336,8 +337,8 @@ function bareAt(
 	if (table.rungs.people.admin.size === 0 && table.rungs.agents.admin.size === 0) return undefined;
 	const ticks = here.own.ticks;
 	const places = placesHere(r, here, row.kind);
-	const move =
-		places && given.at === here.workspace && !row.fixed && row.keptBy === NOT_KEPT && ticks.includes("move");
+	const fixed = row.fixed && r.kinds().versionOf(row.kind) > 0;
+	const move = places && given.at === here.workspace && !fixed && row.keptBy === NOT_KEPT && ticks.includes("move");
 	const hide = places && given.at !== here.workspace && ticks.includes("hide");
 	const share = !move && !hide && !hidden && sharesThing(r, here, thing, given);
 	return move || hide || share ? { row, at: given.at, hidden, places } : undefined;
