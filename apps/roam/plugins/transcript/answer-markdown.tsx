@@ -10,6 +10,7 @@ import {
 	type MarkdownContentProps,
 	type MarkdownFileReferenceProps,
 	type MarkdownHeadingProps,
+	type MarkdownImageProps,
 	type MarkdownInlineCodeProps,
 	type MarkdownLinkProps,
 	type MarkdownMentionProps,
@@ -17,7 +18,7 @@ import {
 	useMarkdownBlockOpen,
 } from "@earendil-works/elanor-markdown/react";
 import { Heading, InlineCode } from "@earendil-works/elanor-react";
-import { useLinkHref } from "@earendil-works/pi-roam/v1/web";
+import { useComponent, useLinkHref } from "@earendil-works/pi-roam/v1/web";
 import {
 	type ComponentType,
 	cloneElement,
@@ -33,6 +34,7 @@ import {
 import { type AnswerMentions, codeOf, KnownMentionsContext, runView } from "./answer-chips.tsx";
 import styles from "./answer-markdown.module.css";
 import { NO_LABELS, runsOf } from "./answer-mentions.ts";
+import { AnswerImage } from "./contract.web.ts";
 import { ANSWER_TAGS } from "./rows.ts";
 
 /**
@@ -42,8 +44,12 @@ import { ANSWER_TAGS } from "./rows.ts";
  */
 export function AnswerMarkdown({ text, writing = false }: { readonly text: string; readonly writing?: boolean }) {
 	const href = useLinkHref();
-	// A new transform draws every block again: only when the host's link base changes.
-	const urlTransform = useCallback<UrlTransform>((url, kind, address) => addressOf(url, kind, address, href), [href]);
+	const hasCustomImage = useComponent(AnswerImage) !== undefined;
+	// A new transform draws every block again: only when the host's link base or custom image hook changes.
+	const urlTransform = useCallback<UrlTransform>(
+		(url, kind, address) => addressOf(url, kind, address, href, hasCustomImage),
+		[href, hasCustomImage],
+	);
 	return (
 		<div className={styles.markdown} data-transcript-markdown="">
 			{/* While written, no text: every code span would draw again per delta for folders a press can wait for. */}
@@ -51,7 +57,7 @@ export function AnswerMarkdown({ text, writing = false }: { readonly text: strin
 				<Markdown
 					allowedTags={ANSWER_TAGS}
 					breaks
-					components={COMPONENTS}
+					components={hasCustomImage ? COMPONENTS_WITH_IMAGE : COMPONENTS}
 					text={text}
 					urlTransform={urlTransform}
 					writing={writing}
@@ -79,9 +85,55 @@ function useAsWritten(): boolean {
 
 type LinkHref = (path: string) => string;
 
-function addressOf(_url: string, _kind: "link" | "image", address: string | null, href: LinkHref): string | null {
+const RAW_IMAGE_PREFIX = "/__answer_image?src=";
+
+function addressOf(
+	url: string,
+	kind: "link" | "image",
+	address: string | null,
+	href: LinkHref,
+	allowCustomImage: boolean,
+): string | null {
 	// Only a web or mail address links; a `file:` link stays its words (an answer's paths are its code spans').
-	return address === null ? null : linked(address, href);
+	if (address !== null) return linked(address, href);
+	if (allowCustomImage && kind === "image") {
+		const trimmed = url.trim();
+		return trimmed === "" ? null : `${RAW_IMAGE_PREFIX}${encodeURIComponent(trimmed)}`;
+	}
+	return null;
+}
+
+function decodeImageSrc(src: string): string {
+	if (!src.startsWith(RAW_IMAGE_PREFIX)) return src;
+	try {
+		return decodeURIComponent(src.slice(RAW_IMAGE_PREFIX.length));
+	} catch {
+		return src;
+	}
+}
+
+const DefaultImageLink = imageLinks.image;
+
+function AnswerImageSlot(props: MarkdownImageProps) {
+	const Custom = useComponent(AnswerImage);
+	const mentions = use(KnownMentionsContext);
+	const growing = useMarkdownBlockOpen();
+	const raw = props.src.startsWith(RAW_IMAGE_PREFIX);
+	const fallback = raw ? props.alt : <DefaultImageLink {...props} />;
+	if (Custom === undefined) return fallback;
+	return (
+		<Custom
+			alt={props.alt}
+			fallback={fallback}
+			growing={growing}
+			height={props.height}
+			inLink={props.inLink}
+			src={raw ? decodeImageSrc(props.src) : props.src}
+			title={props.title}
+			where={mentions?.where}
+			width={props.width}
+		/>
+	);
 }
 
 // A framing host takes the path and query, not the fragment. Without a link base, keep the original address.
@@ -261,4 +313,9 @@ const COMPONENTS: Partial<MarkdownComponents> = {
 	inlineCode: AnswerCode,
 	mention: AnswerMention,
 	fileReference: AnswerFileReference,
+};
+
+const COMPONENTS_WITH_IMAGE: Partial<MarkdownComponents> = {
+	...COMPONENTS,
+	image: AnswerImageSlot,
 };

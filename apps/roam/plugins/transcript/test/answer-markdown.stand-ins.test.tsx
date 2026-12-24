@@ -10,11 +10,13 @@
 
 import assert from "node:assert/strict";
 import { afterEach, describe, it } from "node:test";
-import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
+import { BACKGROUND_CONTEXT as context, defineFacet } from "@earendil-works/pi-roam/v1";
 import { ids } from "@earendil-works/pi-roam/v1/testing";
+import { Components, componentOf } from "@earendil-works/pi-roam/v1/web";
 import { waitFor } from "@testing-library/dom";
 import { KnownPath } from "../../../test/plugins/answer-paths/contract.ts";
 import answerPaths from "../../../test/plugins/answer-paths/web.tsx";
+import { AnswerImage, type AnswerImageProps } from "../contract.web.ts";
 import { party, type TranscriptWorld, transcriptWorld } from "./transcript-stand-ins.tsx";
 
 const ANSWERS = ids.workspace("answers");
@@ -219,6 +221,63 @@ describe("an answer's Markdown on stand-ins", () => {
 				"E https://pictures.test/e.png",
 			],
 			"links to the pictures, a linked one its link",
+		);
+	});
+
+	it("passes local, data and web images to AnswerImage when a plugin provides it", async () => {
+		const seen: { src: string; alt: string; inLink: boolean; hasSession: boolean; width?: string | undefined }[] = [];
+		const CustomImage = (props: AnswerImageProps) => {
+			seen.push({
+				src: props.src,
+				alt: props.alt,
+				inLink: props.inLink,
+				hasSession: props.where?.session === ANSWERS,
+				width: props.width,
+			});
+			if (props.src.startsWith("https://")) return props.fallback;
+			return <span data-custom-image={props.src}>{props.alt}</span>;
+		};
+		const customImageFacet = defineFacet((_host, self) => {
+			self.contribute(Components, [componentOf(AnswerImage, CustomImage)]);
+		});
+		w = await transcriptWorld(
+			{
+				sessions: [{ session: ANSWERS, name: "Answers" }],
+				query: `?session=${ANSWERS}`,
+				facets: [{ name: "custom-answer-image", facet: customImageFacet }],
+			},
+			context,
+		);
+		await probe().stream(
+			{
+				text: [
+					"![Local](shots/a.png)",
+					"",
+					"![File](file:///tmp/b.png)",
+					"",
+					"![Data](data:image/png;base64,AAAA)",
+					"",
+					'<img src="shots/c.png" alt="Html" width="120">',
+					"",
+					"![Web](https://pictures.test/w.png)",
+				].join("\n"),
+				deltas: 1,
+			},
+			context,
+		);
+		w.show();
+		await waitFor(() => assert.equal(document.querySelectorAll(`${FINAL} [data-custom-image]`).length, 4));
+		assert.deepEqual(
+			[...document.querySelectorAll(`${FINAL} [data-custom-image]`)].map((el) =>
+				el.getAttribute("data-custom-image"),
+			),
+			["shots/a.png", "file:///tmp/b.png", "data:image/png;base64,AAAA", "shots/c.png"],
+		);
+		assert.deepEqual(links(), ["Web https://pictures.test/w.png"], "web image delegated to fallback link");
+		assert.equal(seen.find((item) => item.src === "shots/c.png")?.width, "120");
+		assert.ok(
+			seen.every((item) => item.hasSession),
+			"every image receives the session where context",
 		);
 	});
 

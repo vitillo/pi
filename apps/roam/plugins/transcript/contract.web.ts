@@ -176,6 +176,29 @@ export type AnswerFootProps = {
  */
 export const AnswerFoot = transcriptWeb.component<AnswerFootProps>("answer-foot");
 
+/** What an answer's Markdown or HTML image receives when a plugin provides `AnswerImage`. */
+export type AnswerImageProps = {
+	/** The image address as written (link-base-adjusted for web URLs; decoded for local paths and data URIs). */
+	readonly src: string;
+	readonly alt: string;
+	readonly title: string | null;
+	readonly width?: string | undefined;
+	readonly height?: string | undefined;
+	readonly inLink: boolean;
+	/** Where the answer shows (session and conversation), or `undefined` outside a transcript. */
+	readonly where: MentionWhere | undefined;
+	/** Whether the Markdown block holding this image is still streaming. */
+	readonly growing: boolean;
+	/** The built-in fallback (`imageLinks` for web URLs, plain `alt` text otherwise). */
+	readonly fallback: ReactNode;
+};
+
+/**
+ * Optional renderer for Markdown and HTML images in an answer. When no plugin provides it, pictures stay links
+ * (`imageLinks`) and non-web image addresses stay their alt text.
+ */
+export const AnswerImage = transcriptWeb.component<AnswerImageProps>("answer-image");
+
 /**
  * What the composer is placed with. Layout for the placing view: the composer fills its place, its field's frame on
  * the place's edges, as Elanor's composer lines up with the content around it. `--transcript-composer-hang: 1`
