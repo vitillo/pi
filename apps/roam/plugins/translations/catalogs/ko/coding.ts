@@ -121,6 +121,8 @@ export const catalog = {
 		newAny: "새 항목…",
 		pin: "고정",
 		unpin: "고정 해제",
+		moveUp: "위로 이동",
+		moveDown: "아래로 이동",
 		open: "열기",
 		rename: "이름 바꾸기",
 		newThing: "새로 만들기…",

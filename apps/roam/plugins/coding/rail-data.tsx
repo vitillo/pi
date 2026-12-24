@@ -58,7 +58,7 @@ import {
 	CodingRailSections,
 	type RailRow,
 } from "./contract.web.ts";
-import { Pinned, PinnedSessions } from "./pins.ts";
+import { Pinned, PinnedOrder, PinnedSessions } from "./pins.ts";
 import { CodingApp, codingPlugin } from "./plugin.ts";
 import { foldLevel, reachLevels, useOpening } from "./rail-folds.ts";
 import {
@@ -77,6 +77,8 @@ import {
 	railMenusOf,
 	railModelOf,
 } from "./rail-model.ts";
+import { orderOf } from "./rail-order.ts";
+import { RailReorderProvider } from "./rail-reorder.tsx";
 import { useRailSwitches } from "./rail-switches.ts";
 
 /** The rail's root, where the app's frame draws one. */
@@ -153,7 +155,9 @@ export function RailPinsProvider({
 	return (
 		<PinData value={data}>
 			<RailPins value={shown}>
-				<CanPinProvider value={shown !== undefined}>{children}</CanPinProvider>
+				<CanPinProvider value={shown !== undefined}>
+					<RailReorderProvider>{children}</RailReorderProvider>
+				</CanPinProvider>
 			</RailPins>
 		</PinData>
 	);
@@ -186,6 +190,11 @@ export function useCanPin(applies: boolean): boolean {
 /** The reader's mark on the session itself, set by either menu through `MyMarks`. */
 export function pinChange(session: WorkspaceId, value: boolean) {
 	return { workspace: session, row: session, mark: Pinned.name, value };
+}
+
+/** Clears a manually ordered pinned session's `PinnedOrder` back to its fallback `0` when unpinned. */
+export function clearPinnedOrder(session: WorkspaceId) {
+	return { workspace: session, row: session, mark: PinnedOrder.name, value: 0 };
 }
 
 /** The sessions to leave out of the tree: exactly the ones Pinned draws, never the mark alone. */
@@ -402,8 +411,13 @@ export const FRAME_LEVELS: LevelSource & PinSource = {
 		const located = useLocate(unpin ? { kind: "workspace", workspace: row.workspace } : undefined);
 		const value = useMemo(() => {
 			if (!row || marks.kind !== "ready") return undefined;
+			const hasPinnedOrder =
+				row.kind === "workspace" &&
+				row.presence.kind === "present" &&
+				orderOf(row.presence.marks, PinnedOrder.name) > 0;
 			const pin: PinCall = async (session, pinned, ctx) => {
 				await marks.held.plain.set(pinChange(session, pinned), ctx);
+				if (!pinned && hasPinnedOrder) await marks.held.plain.set(clearPinnedOrder(session), ctx);
 			};
 			const path = located.kind === "ready" ? located.path.map((part) => part.workspace) : row.path;
 			return { pin, path };

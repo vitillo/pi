@@ -126,6 +126,8 @@ export const catalog = {
 		newAny: "Nouvel élément…",
 		pin: "Épingler",
 		unpin: "Désépingler",
+		moveUp: "Monter",
+		moveDown: "Descendre",
 		open: "Ouvrir",
 		rename: "Renommer",
 		newThing: "Créer…",

@@ -165,6 +165,8 @@ export const messages = codingPlugin.messages({
 		// The row menu.
 		pin: "Pin",
 		unpin: "Unpin",
+		moveUp: "Move up",
+		moveDown: "Move down",
 		open: "Open",
 		rename: "Rename",
 		newThing: "New…",

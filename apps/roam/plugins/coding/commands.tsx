@@ -58,9 +58,11 @@ import { useState } from "react";
 import { type CodingRoute, SETTINGS } from "./app-route.ts";
 import { Project } from "./contract.ts";
 import { messages } from "./messages.ts";
+import { PinnedOrder } from "./pins.ts";
 import { CodingApp, codingPlugin } from "./plugin.ts";
-import { pinChange, useCanPin, useRailRoot } from "./rail-data.tsx";
+import { clearPinnedOrder, pinChange, useCanPin, useRailRoot } from "./rail-data.tsx";
 import { isPinned } from "./rail-model.ts";
+import { orderOf } from "./rail-order.ts";
 import { useNewSession } from "./start.tsx";
 
 /** New session: the app's start screen at the place shown. */
@@ -231,10 +233,15 @@ export function SessionPinCommands({ session }: { readonly session: SessionId })
 	const marks = hold.kind === "ready" ? hold.held.plain : undefined;
 	const action = useAction(marks);
 	const pinned = row?.presence.kind === "present" ? isPinned(row) : undefined;
+	const hasPinnedOrder = row?.presence.kind === "present" && orderOf(row.presence.marks, PinnedOrder.name) > 0;
 	const toggle =
 		marks === undefined || pinned === undefined || action.pending
 			? undefined
-			: () => action.run((ctx) => marks.set(pinChange(session, !pinned), ctx));
+			: () =>
+					action.run(async (ctx) => {
+						await marks.set(pinChange(session, !pinned), ctx);
+						if (pinned && hasPinnedOrder) await marks.set(clearPinnedOrder(session), ctx);
+					});
 	useCommand(PinSession, pinned === false ? toggle : undefined);
 	useCommand(UnpinSession, pinned === true ? toggle : undefined);
 	return null;

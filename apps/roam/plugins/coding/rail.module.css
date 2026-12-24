@@ -764,3 +764,31 @@
 .danger svg {
 	color: var(--semantic-color-text-negative);
 }
+
+/* A reorderable session item: dims while dragged and draws a neutral insertion line above or below a drop target. */
+.reorderItem {
+	position: relative;
+}
+
+.reorderItem[data-coding-dragging] {
+	opacity: 0.45;
+}
+
+.reorderItem[data-coding-drop]::before {
+	content: "";
+	position: absolute;
+	inset-inline: calc(var(--rail-row-start) + var(--rail-depth, 0) * var(--rail-step, 0px)) var(--rail-row-end);
+	block-size: var(--semantic-dimension-border-width-medium);
+	border-radius: var(--semantic-dimension-radius-full);
+	background: var(--semantic-color-border-primary);
+	pointer-events: none;
+	z-index: 2;
+}
+
+.reorderItem[data-coding-drop="before"]::before {
+	inset-block-start: calc(-1 * var(--semantic-dimension-border-width-medium) / 2);
+}
+
+.reorderItem[data-coding-drop="after"]::before {
+	inset-block-end: calc(-1 * var(--semantic-dimension-border-width-medium) / 2);
+}

@@ -20,6 +20,8 @@ import { compareNames, Pi, sessionOf } from "@earendil-works/pi-roam/v1";
 import { type MentionPart, mentionPart, thingMentionType, WorkspaceMention } from "@earendil-works/pi-roam/v1/mentions";
 import { SessionMention, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import {
+	ArrowDownwardIcon,
+	ArrowUpwardIcon,
 	type Destination,
 	type GroupedRows,
 	groupRows,
@@ -40,6 +42,7 @@ import type { CodingRailRow, CodingRailSection, RailAction, RailRow, RowPresence
 import { messages } from "./messages.ts";
 import { Pinned } from "./pins.ts";
 import { CodingApp } from "./plugin.ts";
+import { sortSessions } from "./rail-order.ts";
 import { SESSION_SETTINGS_DESTINATION } from "./session-settings-route.ts";
 
 /**
@@ -340,10 +343,16 @@ export type MenuLevels = {
 /** The built-in row's call on the reader's own marks. */
 export type PinCall = (session: WorkspaceId, pinned: boolean, ctx: Context) => Promise<void>;
 
-// Only the built-in row supplies this extra input. RailMenus.menu and MenuLevels stay the same for replacements.
-type BuiltInMenuLevels = MenuLevels & { readonly pin?: PinCall };
+/** Built-in reorder calls for a session row in its current section (Pinned or its level). */
+export type ReorderCalls = {
+	readonly moveUp?: () => void;
+	readonly moveDown?: () => void;
+};
 
-/** Check the built-in row's inputs here; menuOf orders its Pin alongside every other item. */
+// Only the built-in row supplies these extra inputs. RailMenus.menu and MenuLevels stay the same for replacements.
+type BuiltInMenuLevels = MenuLevels & { readonly pin?: PinCall; readonly reorder?: ReorderCalls };
+
+/** Check the built-in row's inputs here; menuOf orders its Pin and Move up/down alongside every other item. */
 export function builtInMenu(menus: RailMenus, row: RailRow, levels: BuiltInMenuLevels): RowMenu {
 	return menus.menu(row, levels);
 }
@@ -585,7 +594,7 @@ function levelModel(held: HeldLevel): LevelModel {
 	const rowOf = (child: ChildRow) => childRowOf(child, held.path);
 	const level = {
 		workspace: held.path.at(-1)!,
-		sessions: newestFirst(children).map(rowOf),
+		sessions: sortSessions(children).map(rowOf),
 		places: places.map(rowOf),
 	};
 	levelModels.set(held, level);
@@ -621,16 +630,6 @@ function childRowOf(child: ChildRow, path: readonly WorkspaceId[]): RailRow {
 
 /** Each child's row, while its level's list keeps the child's object (see `childRowOf`). */
 const childRows = new WeakMap<ChildRow, RailRow>();
-
-/** The sessions among `children`, the newest activity first. */
-function newestFirst(children: readonly ChildRow[]): ChildRow[] {
-	return children.filter((child) => child.kind === SessionWorkspace.name).sort((a, b) => touchedAt(b) - touchedAt(a));
-}
-
-/** A child's last activity: its fact when present, else none (an inert session sorts last). */
-function touchedAt(row: ChildRow): number {
-	return row.presence.kind === "present" ? row.presence.touchedAt : 0;
-}
 
 /**
  * A level's things (see `LevelThings`); loading while its listing isn't in, or the grouping isn't known. Kept per
@@ -833,7 +832,7 @@ function appOf(app: ViewId, inputs: Pick<RailInputs, "apps">): OpensInApp | unde
  * `row`'s menu (target §20's table), loading until the levels it reads are in; unavailable or failed as its own level
  * is, and failed as a parent that failed (a parent refused gives no Move).
  */
-function menuOf(row: RailRow, { own, parent, pin }: BuiltInMenuLevels, inputs: MenuInputs): RowMenu {
+function menuOf(row: RailRow, { own, parent, pin, reorder }: BuiltInMenuLevels, inputs: MenuInputs): RowMenu {
 	// An inert row is a way through to the reader's places: named, nothing to do on it.
 	if (row.kind === "workspace" && row.presence.kind === "inert") return NO_ITEMS;
 	// The parent counts for a workspace row below the root (its Move); a thing row reads its level alone.
@@ -848,6 +847,7 @@ function menuOf(row: RailRow, { own, parent, pin }: BuiltInMenuLevels, inputs: M
 					row,
 					{ own: own.value, parent: withParent && parent.kind === "ready" ? parent.value : undefined },
 					pin,
+					reorder,
 					inputs,
 				)
 			: thingItems(row, own.value, inputs);
@@ -873,7 +873,7 @@ export function nextOf(
 ): WorkspaceId | undefined {
 	if (sessions.kind !== "ready" || !sessions.value.children) return undefined;
 	const ids: WorkspaceId[] = [];
-	for (const each of newestFirst(sessions.value.children))
+	for (const each of sortSessions(sessions.value.children))
 		if (each.workspace === row.workspace || each.presence.kind === "present") ids.push(each.workspace);
 	const at = ids.indexOf(row.workspace);
 	return at === -1 ? undefined : (ids[at + 1] ?? ids[at - 1]);
@@ -891,6 +891,8 @@ type BaseItems = { readonly items: readonly Slotted[]; readonly end: readonly Me
  */
 const SLOT = {
 	pin: 2,
+	moveUp: 4,
+	moveDown: 5,
 	openIn: 10,
 	new: 20,
 	rename: 30,
@@ -905,6 +907,7 @@ function workspaceItems(
 	row: RailRow & { readonly kind: "workspace" },
 	{ own, parent }: { readonly own: LevelFacts; readonly parent: LevelFacts | undefined },
 	pin: PinCall | undefined,
+	reorder: ReorderCalls | undefined,
 	inputs: MenuInputs,
 ): BaseItems {
 	const { act, root } = inputs;
@@ -913,6 +916,34 @@ function workspaceItems(
 	const items: Slotted[] = [];
 	// Pin or Unpin, first: a session's, by the reader's own mark (an inert row has no menu, an archived one its own).
 	if (row.workspaceKind === SessionWorkspace.name && pin !== undefined) items.push(pinItem(row, pin));
+	if (row.workspaceKind === SessionWorkspace.name && reorder?.moveUp !== undefined) {
+		const up = reorder.moveUp;
+		items.push({
+			order: SLOT.moveUp,
+			item: {
+				id: "pi.coding.move-up",
+				title: m("moveUp"),
+				icon: ArrowUpwardIcon,
+				danger: false,
+				kind: "run",
+				run: async () => up(),
+			},
+		});
+	}
+	if (row.workspaceKind === SessionWorkspace.name && reorder?.moveDown !== undefined) {
+		const down = reorder.moveDown;
+		items.push({
+			order: SLOT.moveDown,
+			item: {
+				id: "pi.coding.move-down",
+				title: m("moveDown"),
+				icon: ArrowDownwardIcon,
+				danger: false,
+				kind: "run",
+				run: async () => down(),
+			},
+		});
+	}
 	// "Open in Coding": the row in the app drawing the rail, where its tap leaves it (a place's own Opens with).
 	const away = row.workspaceKind === SessionWorkspace.name ? undefined : ownApp(own.opensWith, inputs);
 	const shown = away === undefined ? undefined : appOf(CodingApp, inputs);

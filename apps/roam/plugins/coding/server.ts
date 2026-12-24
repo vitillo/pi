@@ -3,13 +3,13 @@
 
 import { defineFacet } from "@earendil-works/pi-roam/v1";
 import { serveMarks, serveSelections } from "@earendil-works/pi-roam/v1/server";
-import { Pinned, PinnedSessions } from "./pins.ts";
+import { Pinned, PinnedOrder, PinnedSessions, SessionOrder } from "./pins.ts";
 import { serveProject } from "./project.ts";
 import { serveStarter } from "./starter.ts";
 
 export default defineFacet((host) => {
 	serveProject(host);
-	serveMarks(host, [Pinned]);
+	serveMarks(host, [Pinned, SessionOrder, PinnedOrder]);
 	serveSelections(host, [PinnedSessions]);
 	serveStarter(host);
 });

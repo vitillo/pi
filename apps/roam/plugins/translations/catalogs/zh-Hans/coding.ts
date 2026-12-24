@@ -121,6 +121,8 @@ export const catalog = {
 		newAny: "新建条目…",
 		pin: "置顶",
 		unpin: "取消置顶",
+		moveUp: "上移",
+		moveDown: "下移",
 		open: "打开",
 		rename: "重命名",
 		newThing: "新建…",

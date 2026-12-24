@@ -47,13 +47,16 @@ import {
 	createContext,
 	memo,
 	type ReactNode,
+	type RefObject,
 	useContext,
 	useId,
 	useMemo,
+	useRef,
 	useState,
 } from "react";
 import { type RailRow, RailRowView } from "./contract.web.ts";
 import { messages } from "./messages.ts";
+import { SessionOrder } from "./pins.ts";
 import styles from "./rail.module.css";
 import { APP_SCREEN, useRailPins } from "./rail-data.tsx";
 import { type RailFold, useRailFold } from "./rail-folds.ts";
@@ -70,6 +73,18 @@ import type {
 	ThingGroup,
 	ThingRow,
 } from "./rail-model.ts";
+import { applyPendingOrder, type OrderEntry, orderOf } from "./rail-order.ts";
+import {
+	levelScope,
+	type ReorderScope,
+	SessionMoveProvider,
+	usePendingOrder,
+	useReconcileOrder,
+	useReorderStore,
+	useRowDragState,
+	useSessionDragHandlers,
+	useSessionMoveCalls,
+} from "./rail-reorder.tsx";
 
 /** The tree from the rail's root, with Archive after its places. */
 export function PlacesSection({ root, model }: { readonly root: WorkspaceId; readonly model: RailModel }) {
@@ -427,14 +442,70 @@ const LevelView = memo(function LevelView({
 	readonly children?: ReactNode;
 }) {
 	const level = model.level(held);
-	const item = (row: RailRow) => <WorkspaceItem key={rowKey(row)} model={model} row={row} />;
+	const scope = levelScope(level.workspace);
+	const store = useReorderStore();
+	const pending = usePendingOrder(scope);
+	const sessions = useMemo(
+		() => applyPendingOrder(level.sessions as readonly Extract<RailRow, { readonly kind: "workspace" }>[], pending),
+		[level.sessions, pending],
+	);
+	const liveEntries = useMemo<readonly OrderEntry[]>(
+		() =>
+			level.sessions.flatMap((row) =>
+				row.kind === "workspace" && row.presence.kind === "present"
+					? [{ id: row.workspace, order: orderOf(row.presence.marks, SessionOrder.name) }]
+					: [],
+			),
+		[level.sessions],
+	);
+	useReconcileOrder(scope, liveEntries);
+	const orderEntries = useMemo<readonly OrderEntry[]>(
+		() =>
+			sessions.flatMap((row) =>
+				row.presence.kind === "present"
+					? [
+							{
+								id: row.workspace,
+								order: pending?.get(row.workspace) ?? orderOf(row.presence.marks, SessionOrder.name),
+							},
+						]
+					: [],
+			),
+		[sessions, pending],
+	);
+	const entriesRef = useRef<readonly OrderEntry[]>(orderEntries);
+	entriesRef.current = orderEntries;
+	const presentCount = orderEntries.length;
+	const canReorder = presentCount > 1;
 	const things = held.present && model.thingsShown !== "none";
+	let presentIndex = 0;
 	return (
 		<SideNavigation.Root className={styles.level} data-coding-level={level.workspace}>
-			<SideNavigation.List>
+			<SideNavigation.List
+				onDragLeave={(event) => {
+					if (!event.currentTarget.contains(event.relatedTarget as Node | null)) store?.leaveScope(scope);
+				}}
+			>
 				{things ? <ContentItems held={held} model={model} /> : null}
-				{level.sessions.map(item)}
-				{level.places.map(item)}
+				{sessions.map((row) => {
+					const present = row.presence.kind === "present";
+					const idx = present ? presentIndex++ : -1;
+					return (
+						<SessionWorkspaceItem
+							canMoveDown={canReorder && present && idx < presentCount - 1}
+							canMoveUp={canReorder && present && idx > 0}
+							canReorder={canReorder && present}
+							entriesRef={entriesRef}
+							key={rowKey(row)}
+							model={model}
+							row={row}
+							scope={scope}
+						/>
+					);
+				})}
+				{level.places.map((row) => (
+					<WorkspaceItem key={rowKey(row)} model={model} row={row} />
+				))}
 			</SideNavigation.List>
 			{children}
 			{things ? (
@@ -544,8 +615,47 @@ function rowKey(row: RailRow): string {
 }
 
 /**
- * A workspace's item: its row, and below it its level (a present place's while open, an inert place's always; a
- * session's own things while open with things on).
+ * A session's item inside a level: supports manual drag-and-drop and menu reordering among its sibling sessions.
+ */
+const SessionWorkspaceItem = memo(function SessionWorkspaceItem({
+	row,
+	model,
+	scope,
+	entriesRef,
+	canReorder,
+	canMoveUp,
+	canMoveDown,
+}: {
+	readonly row: RailRow & { readonly kind: "workspace" };
+	readonly model: RailModel;
+	readonly scope: ReorderScope;
+	readonly entriesRef: RefObject<readonly OrderEntry[]>;
+	readonly canReorder: boolean;
+	readonly canMoveUp: boolean;
+	readonly canMoveDown: boolean;
+}) {
+	const dragState = useRowDragState(scope, row.workspace, canReorder);
+	const handlers = useSessionDragHandlers(scope, row.workspace, entriesRef, canReorder, "data-coding-item");
+	const move = useSessionMoveCalls(scope, row.workspace, entriesRef, canMoveUp, canMoveDown);
+	return (
+		<SideNavigation.Item
+			className={canReorder ? styles.reorderItem : undefined}
+			data-coding-dragging={dragState === "dragging" ? "" : undefined}
+			data-coding-drop={dragState === "before" || dragState === "after" ? dragState : undefined}
+			data-coding-item={row.workspace}
+			data-coding-item-of="session"
+			{...handlers}
+		>
+			<SessionMoveProvider value={move}>
+				<RailRowView model={model} row={row} />
+			</SessionMoveProvider>
+			<Below model={model} row={row} />
+		</SideNavigation.Item>
+	);
+});
+
+/**
+ * A place's item: its row, and below it its level (a present place's while open, an inert place's always).
  */
 const WorkspaceItem = memo(function WorkspaceItem({
 	row,

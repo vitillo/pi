@@ -1,0 +1,193 @@
+// Unit tests for manual session ordering (`rail-order.ts`): sorting (new/unordered sessions on top newest-first,
+// manually ordered sessions ascending unaffected by `touchedAt`, inert sessions always last), drop target index math,
+// and minimal-write / midpoint / rebalance planning.
+
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import type { ChildRow, WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
+import { ids } from "@earendil-works/pi-roam/v1/testing";
+import { PinnedOrder, SessionOrder } from "../pins.ts";
+import {
+	applyPendingOrder,
+	applyPendingPinnedOrder,
+	dropTargetIndex,
+	ORDER_STEP,
+	type OrderEntry,
+	orderOf,
+	planReorder,
+	sortSessions,
+} from "../rail-order.ts";
+
+const A = ids.workspace("s-a");
+const B = ids.workspace("s-b");
+const C = ids.workspace("s-c");
+const D = ids.workspace("s-d");
+
+function sessionChild(workspace: WorkspaceId, touchedAt: number, order?: number, inert = false): ChildRow {
+	return {
+		workspace,
+		kind: SessionWorkspace.name,
+		name: workspace,
+		leaf: true,
+		presence: inert
+			? { kind: "inert" }
+			: {
+					kind: "present",
+					touchedAt: ids.epochMs(touchedAt),
+					attention: "none",
+					summary: null,
+					access: { private: false, count: 0, elevated: 0 },
+					marks: order === undefined ? {} : { [SessionOrder.name]: order },
+				},
+	};
+}
+
+describe("rail-order", () => {
+	it("reads positive finite mark ranks and treats missing/zero/invalid values as 0", () => {
+		assert.equal(orderOf({}, SessionOrder.name), 0);
+		assert.equal(orderOf({ [SessionOrder.name]: 0 }, SessionOrder.name), 0);
+		assert.equal(orderOf({ [SessionOrder.name]: -5 }, SessionOrder.name), 0);
+		assert.equal(orderOf({ [SessionOrder.name]: Number.NaN }, SessionOrder.name), 0);
+		assert.equal(orderOf({ [SessionOrder.name]: "1000" }, SessionOrder.name), 0);
+		assert.equal(orderOf({ [SessionOrder.name]: 1500 }, SessionOrder.name), 1500);
+	});
+
+	it("sorts new/unordered sessions on top newest-first, manual sessions ascending, and inert sessions last", () => {
+		const children = [
+			sessionChild(D, 999, undefined, true), // inert — must sort last
+			sessionChild(A, 500, 2000), // manually ordered #2, newer activity than B
+			sessionChild(B, 100, 1000), // manually ordered #1, older activity than A
+			sessionChild(C, 200), // newly created (unordered: 0) — must sort on top of ordered sessions
+		];
+		assert.deepEqual(
+			sortSessions(children).map((row) => row.workspace),
+			[C, B, A, D],
+		);
+	});
+
+	it("keeps multiple unordered sessions sorted newest-first above manually ordered ones", () => {
+		const children = [
+			sessionChild(A, 100, 1000),
+			sessionChild(B, 200),
+			sessionChild(C, 400),
+			sessionChild(D, 300, 500),
+		];
+		assert.deepEqual(
+			sortSessions(children).map((row) => row.workspace),
+			[C, B, D, A],
+		);
+	});
+
+	it("applies optimistic pending overrides and returns the original array when unused", () => {
+		const rows = [sessionChild(A, 300, 1000), sessionChild(B, 200, 2000), sessionChild(C, 100, 3000)];
+		assert.equal(applyPendingOrder(rows, undefined), rows);
+		assert.equal(applyPendingOrder(rows, new Map([[D, 500]])), rows);
+		const reordered = applyPendingOrder(rows, new Map([[C, 500]]));
+		assert.deepEqual(
+			reordered.map((r) => r.workspace),
+			[C, A, B],
+		);
+
+		const pinned = [
+			{ row: A, touchedAt: 300, marks: { [PinnedOrder.name]: 1000 } },
+			{ row: B, touchedAt: 200, marks: { [PinnedOrder.name]: 2000 } },
+		];
+		assert.equal(applyPendingPinnedOrder(pinned, undefined), pinned);
+		const reorderedPinned = applyPendingPinnedOrder(pinned, new Map([[B, 500]]));
+		assert.deepEqual(
+			reorderedPinned.map((r) => r.row),
+			[B, A],
+		);
+	});
+
+	it("computes exact drop target indices and ignores no-op drops", () => {
+		const list = [A, B, C, D];
+		// Moving down
+		assert.equal(dropTargetIndex(list, A, C, "before"), 1);
+		assert.equal(dropTargetIndex(list, A, C, "after"), 2);
+		assert.equal(dropTargetIndex(list, A, D, "after"), 3);
+		// Moving up
+		assert.equal(dropTargetIndex(list, D, A, "before"), 0);
+		assert.equal(dropTargetIndex(list, D, B, "before"), 1);
+		assert.equal(dropTargetIndex(list, D, B, "after"), 2);
+		// No-ops: dropping onto self or immediately adjacent to current slot
+		assert.equal(dropTargetIndex(list, B, B, "before"), undefined);
+		assert.equal(dropTargetIndex(list, B, A, "after"), undefined);
+		assert.equal(dropTargetIndex(list, B, C, "before"), undefined);
+	});
+
+	it("snapshots all rows on the first reorder of an unordered list", () => {
+		const rows: OrderEntry[] = [
+			{ id: A, order: 0 },
+			{ id: B, order: 0 },
+			{ id: C, order: 0 },
+		];
+		assert.deepEqual(planReorder(rows, C, 0), [
+			{ id: C, order: ORDER_STEP },
+			{ id: A, order: 2 * ORDER_STEP },
+			{ id: B, order: 3 * ORDER_STEP },
+		]);
+	});
+
+	it("writes only a single midpoint mark when neighbours are already strictly ordered", () => {
+		const rows: OrderEntry[] = [
+			{ id: A, order: 1000 },
+			{ id: B, order: 2000 },
+			{ id: C, order: 3000 },
+		];
+		// Drag C between A and B -> single write at 1500
+		assert.deepEqual(planReorder(rows, C, 1), [{ id: C, order: 1500 }]);
+		// Drag C to top (before A=1000) -> single write at 500
+		assert.deepEqual(planReorder(rows, C, 0), [{ id: C, order: 500 }]);
+		// Drag A to bottom (after C=3000) -> single write at 4000
+		assert.deepEqual(planReorder(rows, A, 2), [{ id: A, order: 4000 }]);
+	});
+
+	it("inserts a newly created unordered session into an ordered list with a single write", () => {
+		const rows: OrderEntry[] = [
+			{ id: D, order: 0 },
+			{ id: A, order: 1000 },
+			{ id: B, order: 2000 },
+		];
+		assert.deepEqual(planReorder(rows, D, 1), [{ id: D, order: 1500 }]);
+	});
+
+	it("rebalances cleanly when float precision gap becomes too small or duplicate ranks exist", () => {
+		const tight: OrderEntry[] = [
+			{ id: A, order: 1000 },
+			{ id: B, order: 1000 + 1e-7 },
+			{ id: C, order: 2000 },
+		];
+		const writes = planReorder(tight, C, 1);
+		assert.deepEqual(
+			writes,
+			[
+				{ id: C, order: 2000 }, // wait: C already at 2000, so only changed rows are written!
+				{ id: B, order: 3000 },
+			].filter((w) => tight.find((r) => r.id === w.id)?.order !== w.order),
+		);
+
+		const dupes: OrderEntry[] = [
+			{ id: A, order: 1000 },
+			{ id: B, order: 1000 },
+			{ id: C, order: 2000 },
+		];
+		assert.deepEqual(planReorder(dupes, C, 0), [
+			{ id: C, order: 1000 },
+			{ id: A, order: 2000 },
+			{ id: B, order: 3000 },
+		]);
+	});
+
+	it("returns no writes for no-op moves", () => {
+		const rows: OrderEntry[] = [
+			{ id: A, order: 1000 },
+			{ id: B, order: 2000 },
+		];
+		assert.deepEqual(planReorder(rows, A, 0), []);
+		assert.deepEqual(planReorder(rows, D, 0), []);
+		assert.deepEqual(planReorder(rows, A, -1), []);
+		assert.deepEqual(planReorder(rows, A, 2), []);
+	});
+});

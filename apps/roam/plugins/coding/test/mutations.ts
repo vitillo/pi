@@ -471,9 +471,9 @@ const MUTATIONS: readonly Mutation[] = [
 	},
 	{
 		rule: "4b sessions newest first",
-		file: `${C}/rail-model.ts`,
-		find: ".sort((a, b) => touchedAt(b) - touchedAt(a))",
-		replace: ".sort((a, b) => touchedAt(a) - touchedAt(b))",
+		file: `${C}/rail-order.ts`,
+		find: "return bTouchedAt - aTouchedAt;",
+		replace: "return aTouchedAt - bTouchedAt;",
 		tests: MODEL,
 	},
 	{
@@ -554,17 +554,18 @@ const MUTATIONS: readonly Mutation[] = [
 
 	{
 		rule: "ERNDL-1592 a level lists its sessions, newest first, before its places",
-		file: `${C}/rail-model.ts`,
-		find: ".sort((a, b) => touchedAt(b) - touchedAt(a));",
-		replace: ".sort((a, b) => touchedAt(a) - touchedAt(b));",
+		file: `${C}/rail-order.ts`,
+		find: "return children.filter((child) => child.kind === SessionWorkspace.name).sort(compareChildSessions);",
+		replace:
+			"return children.filter((child) => child.kind === SessionWorkspace.name).sort((a, b) => compareChildSessions(b, a));",
 		tests: MODEL,
 	},
 	{
 		rule: "ERNDL-1592 a level's things come after its sessions and places",
 		file: `${C}/rail-sections.tsx`,
-		find: "\t\t\t<SideNavigation.List>\n\t\t\t\t{things ? <ContentItems held={held} model={model} /> : null}\n\t\t\t\t{level.sessions.map(item)}\n\t\t\t\t{level.places.map(item)}\n\t\t\t</SideNavigation.List>\n\t\t\t{children}\n\t\t\t{things ? (\n\t\t\t\t<LevelFoot held={held} inPinned={inPinned} level={level} model={model} />\n\t\t\t) : held.present ? (\n\t\t\t\temptyNote(held, level, model, inPinned, 0)\n\t\t\t) : null}\n",
+		find: "\t\t\t\t{level.places.map((row) => (\n\t\t\t\t\t<WorkspaceItem key={rowKey(row)} model={model} row={row} />\n\t\t\t\t))}\n\t\t\t</SideNavigation.List>\n\t\t\t{children}\n\t\t\t{things ? (\n\t\t\t\t<LevelFoot held={held} inPinned={inPinned} level={level} model={model} />\n\t\t\t) : held.present ? (\n\t\t\t\temptyNote(held, level, model, inPinned, 0)\n\t\t\t) : null}\n",
 		replace:
-			"\t\t\t{things ? (\n\t\t\t\t<LevelFoot held={held} inPinned={inPinned} level={level} model={model} />\n\t\t\t) : held.present ? (\n\t\t\t\temptyNote(held, level, model, inPinned, 0)\n\t\t\t) : null}\n\t\t\t<SideNavigation.List>\n\t\t\t\t{things ? <ContentItems held={held} model={model} /> : null}\n\t\t\t\t{level.sessions.map(item)}\n\t\t\t\t{level.places.map(item)}\n\t\t\t</SideNavigation.List>\n\t\t\t{children}\n",
+			"\t\t\t\t{level.places.map((row) => (\n\t\t\t\t\t<WorkspaceItem key={rowKey(row)} model={model} row={row} />\n\t\t\t\t))}\n\t\t\t\t{things ? (\n\t\t\t\t\t<LevelFoot held={held} inPinned={inPinned} level={level} model={model} />\n\t\t\t\t) : held.present ? (\n\t\t\t\t\temptyNote(held, level, model, inPinned, 0)\n\t\t\t\t) : null}\n\t\t\t</SideNavigation.List>\n\t\t\t{children}\n",
 		tests: [`${C}/test/rail-view.stand-ins.test.tsx`],
 	},
 

@@ -19,7 +19,7 @@ import { type SessionsServer, sessionsServer, withMachines, withModels } from ".
 import { BY } from "../../../test/things/kind-server.ts";
 import { eventually } from "../../../test/until.ts";
 import { Project } from "../contract.ts";
-import { Pinned, PinnedSessions } from "../pins.ts";
+import { Pinned, PinnedOrder, PinnedSessions, SessionOrder } from "../pins.ts";
 import codingServer from "../server.ts";
 
 /** The coding plugin's server facet beside the sessions plugin's. */
@@ -120,6 +120,76 @@ describe("the coding app's pins", () => {
 				assert.equal((await rows(1, "Fix unpinned")).rows[0]?.row, other);
 				await marks.set({ workspace: other, row: other, mark: Pinned.name, value: false }, ctx);
 				await rows(0, "last pin removed");
+			},
+			context,
+			{ principal: leo },
+		);
+	});
+
+	it("orders pinned sessions by PinnedOrder ascending while newly pinned sessions land on top, and serves SessionOrder", async () => {
+		const project = await s.n.things.makeWorkspace(
+			{ kind: Project.name, workspace: s.n.pi, name: "p3", input: { folder: await s.folder("/p3") }, by: BY },
+			context,
+		);
+		const first = await s.session("First", {}, project);
+		const second = await s.session("Second", {}, project);
+		const fresh = await s.session("Fresh", {}, project);
+		const things = await s.n.host.get(Things, {}, context);
+		const touch = (row: SessionId, time: number) =>
+			setRowFacts(things, SessionWorkspace, { row, touchedAt: ids.epochMs(time) }, context);
+		await touch(first, 10);
+		await touch(second, 20);
+		await touch(fresh, 5);
+		const leo = await s.n.person("Leo");
+		await s.n.host.root(
+			async (ctx) => {
+				const pinned = await ctx.get(SelectionList, {
+					screen: "screen",
+					selection: PinnedSessions.name,
+					workspace: s.n.pi,
+				});
+				(await pinned.list.watch(ctx)).start(async () => {});
+				const marks = await ctx.get(MyMarks, {});
+				await marks.set({ workspace: first, row: first, mark: Pinned.name, value: true }, ctx);
+				await marks.set({ workspace: second, row: second, mark: Pinned.name, value: true }, ctx);
+				await marks.set({ workspace: first, row: first, mark: PinnedOrder.name, value: 1000 }, ctx);
+				await marks.set({ workspace: second, row: second, mark: PinnedOrder.name, value: 2000 }, ctx);
+				const ordered = await until(
+					pinned.list,
+					(list) => list.rows.length === 2 && list.rows[0]?.row === first && list.rows[1]?.row === second,
+					within("manual pinned order", ctx),
+				);
+				assert.deepEqual(
+					ordered.rows.map((r) => r.row),
+					[first, second],
+					"PinnedOrder overrides newer activity",
+				);
+				// Newer activity on `second` must not jump it above `first` once manually ordered.
+				await touch(second, 50);
+				const afterActivity = await until(
+					pinned.list,
+					(list) => list.rows.some((r) => r.row === second && r.touchedAt === 50),
+					within("activity on ordered pin", ctx),
+				);
+				assert.deepEqual(
+					afterActivity.rows.map((r) => r.row),
+					[first, second],
+					"manual pinned order stays put on activity",
+				);
+				// A newly pinned session (no PinnedOrder -> 0) lands on top of manually ordered pins.
+				await marks.set({ workspace: fresh, row: fresh, mark: Pinned.name, value: true }, ctx);
+				const withFresh = await until(
+					pinned.list,
+					(list) => list.rows.length === 3,
+					within("newly pinned session", ctx),
+				);
+				assert.deepEqual(
+					withFresh.rows.map((r) => r.row),
+					[fresh, first, second],
+					"newly pinned session lands on top",
+				);
+				// SessionOrder is served on the server too.
+				await marks.set({ workspace: first, row: first, mark: SessionOrder.name, value: 1000 }, ctx);
 			},
 			context,
 			{ principal: leo },

@@ -10,19 +10,53 @@
 import { SideNavigation } from "@earendil-works/elanor-react";
 import type { WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { ErrorLine, useMessages } from "@earendil-works/pi-roam/v1/web";
-import { memo, useId, useMemo } from "react";
+import { memo, type RefObject, useId, useMemo, useRef } from "react";
 import { type RailRow, RailRowView } from "./contract.web.ts";
 import { messages } from "./messages.ts";
+import { PinnedOrder } from "./pins.ts";
 import styles from "./rail.module.css";
 import { type PinnedRow, usePinSource, useShownPins } from "./rail-data.tsx";
 import type { RailModel } from "./rail-model.ts";
+import { applyPendingPinnedOrder, type OrderEntry, orderOf } from "./rail-order.ts";
+import {
+	PINNED_SCOPE,
+	SessionMoveProvider,
+	usePendingOrder,
+	useReconcileOrder,
+	useReorderStore,
+	useRowDragState,
+	useSessionDragHandlers,
+	useSessionMoveCalls,
+} from "./rail-reorder.tsx";
 import { MoreItem } from "./rail-sections.tsx";
+
+const NO_PINNED_ROWS: readonly PinnedRow[] = [];
 
 /** The Pinned section, or nothing (see the file's head). */
 export function PinnedSection({ root, model }: { readonly root: WorkspaceId; readonly model: RailModel }) {
 	const { t } = useMessages(messages);
 	const label = useId();
 	const pinned = usePinSource().usePinned(root);
+	const store = useReorderStore();
+	const pending = usePendingOrder(PINNED_SCOPE);
+	const rawRows = pinned.kind === "ready" ? pinned.rows : NO_PINNED_ROWS;
+	const rows = useMemo(() => applyPendingPinnedOrder(rawRows, pending), [rawRows, pending]);
+	const liveEntries = useMemo<readonly OrderEntry[]>(
+		() => rawRows.map((row) => ({ id: row.row, order: orderOf(row.marks, PinnedOrder.name) })),
+		[rawRows],
+	);
+	useReconcileOrder(PINNED_SCOPE, liveEntries);
+	const orderEntries = useMemo<readonly OrderEntry[]>(
+		() =>
+			rows.map((row) => ({
+				id: row.row,
+				order: pending?.get(row.row) ?? orderOf(row.marks, PinnedOrder.name),
+			})),
+		[rows, pending],
+	);
+	const entriesRef = useRef<readonly OrderEntry[]>(orderEntries);
+	entriesRef.current = orderEntries;
+	const canReorder = orderEntries.length > 1;
 	useShownPins(pinned.kind === "ready" ? pinned.rows : undefined);
 	// A guest can reach a session through an inert root but cannot list pins there. Offer no Pin in that rail.
 	if (pinned.kind === "loading" || pinned.kind === "unavailable") return null;
@@ -36,9 +70,22 @@ export function PinnedSection({ root, model }: { readonly root: WorkspaceId; rea
 				{pinned.kind === "failed" ? (
 					<ErrorLine text={pinned.error} />
 				) : (
-					<SideNavigation.List>
-						{pinned.rows.map((row) => (
-							<PinnedItem key={row.row} model={model} row={row} />
+					<SideNavigation.List
+						onDragLeave={(event) => {
+							if (!event.currentTarget.contains(event.relatedTarget as Node | null))
+								store?.leaveScope(PINNED_SCOPE);
+						}}
+					>
+						{rows.map((row, index) => (
+							<PinnedItem
+								canMoveDown={canReorder && index < rows.length - 1}
+								canMoveUp={canReorder && index > 0}
+								canReorder={canReorder}
+								entriesRef={entriesRef}
+								key={row.row}
+								model={model}
+								row={row}
+							/>
 						))}
 						{pinned.moreAfter ? <MoreItem more={pinned.more} /> : null}
 					</SideNavigation.List>
@@ -49,11 +96,36 @@ export function PinnedSection({ root, model }: { readonly root: WorkspaceId; rea
 }
 
 /** A pinned session's item: its row, made again only when its Selection row changes (so its line stays memoized). */
-const PinnedItem = memo(function PinnedItem({ row, model }: { readonly row: PinnedRow; readonly model: RailModel }) {
+const PinnedItem = memo(function PinnedItem({
+	row,
+	model,
+	entriesRef,
+	canReorder,
+	canMoveUp,
+	canMoveDown,
+}: {
+	readonly row: PinnedRow;
+	readonly model: RailModel;
+	readonly entriesRef: RefObject<readonly OrderEntry[]>;
+	readonly canReorder: boolean;
+	readonly canMoveUp: boolean;
+	readonly canMoveDown: boolean;
+}) {
 	const railRow = useMemo(() => railRowOf(row), [row]);
+	const dragState = useRowDragState(PINNED_SCOPE, row.row, canReorder);
+	const handlers = useSessionDragHandlers(PINNED_SCOPE, row.row, entriesRef, canReorder, "data-coding-pinned-item");
+	const move = useSessionMoveCalls(PINNED_SCOPE, row.row, entriesRef, canMoveUp, canMoveDown);
 	return (
-		<SideNavigation.Item data-coding-pinned-item={row.row}>
-			<RailRowView model={model} row={railRow} />
+		<SideNavigation.Item
+			className={canReorder ? styles.reorderItem : undefined}
+			data-coding-dragging={dragState === "dragging" ? "" : undefined}
+			data-coding-drop={dragState === "before" || dragState === "after" ? dragState : undefined}
+			data-coding-pinned-item={row.row}
+			{...handlers}
+		>
+			<SessionMoveProvider value={move}>
+				<RailRowView model={model} row={railRow} />
+			</SessionMoveProvider>
 		</SideNavigation.Item>
 	);
 });

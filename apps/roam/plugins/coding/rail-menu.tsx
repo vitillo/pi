@@ -72,6 +72,7 @@ import {
 	type RowMenu,
 } from "./rail-model.ts";
 import { RenameField, useRenameLink } from "./rail-rename.tsx";
+import { useSessionMove } from "./rail-reorder.tsx";
 import { useFailure } from "./session-rows.tsx";
 
 /**
@@ -144,8 +145,9 @@ export function RowActions({
 					return marks.value.pin(session, pinned, ctx);
 				}
 			: undefined;
+	const reorder = useSessionMove();
 	// Read while a dialog is open too, so a dialog whose item went closes with it.
-	const items = state.held || checking ? builtInMenu(menus, row, { own, parent, sessions, pin }) : LOADING;
+	const items = state.held || checking ? builtInMenu(menus, row, { own, parent, sessions, pin, reorder }) : LOADING;
 	// A dialog whose item went while it is open (a demotion took its Remove or Move): it closes with it. An effect, not a
 	// value derived in render: the items come from the row's levels' facts (its own, its parent's, the sessions'), each
 	// its own hold answering in its own time, and the dialog is state of this row's menu that outlives their answers.
