@@ -202,6 +202,38 @@ describe("a run's line", () => {
 			await page.close(context);
 		}
 	});
+
+	it("shows streaming calls on a going run's line even when the streaming answer also has text (detail 1)", async () => {
+		const { live, flush } = liveStore();
+		live.set(
+			docs([
+				{ type: "text", text: "Waiting on background build." },
+				{ type: "toolCall", id: "call_bg", name: "bash", arguments: { command: "./tools/check_all.sh" } },
+			]),
+		);
+		flush();
+		const shared = {
+			model: { live },
+			session: ids.session("session"),
+			conversation: ids.conversation("1"),
+		} as unknown as TranscriptShared;
+		const page = await pageStandIns({}, context);
+		try {
+			page.render(
+				<TranscriptContext value={shared}>
+					<ActivityRow line="activity" steps={NO_STEPS} state="going" after={false} answeredAt={undefined} />
+				</TranscriptContext>,
+			);
+			await waitFor(() => {
+				const el = document.querySelector("[data-transcript-activity]");
+				assert.ok(el !== null);
+				assert.match(el.textContent ?? "", /check_all\.sh|bash/);
+			});
+			assert.deepEqual(page.errors, []);
+		} finally {
+			await page.close(context);
+		}
+	});
 });
 
 /** A session area around the lines and the steps view: a line is marked only where its area's view shows its run. */

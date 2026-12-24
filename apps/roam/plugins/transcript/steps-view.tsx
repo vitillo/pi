@@ -236,7 +236,7 @@ export function Steps({ spot }: { readonly spot: StepsSpot }) {
 	// Going on: the last committed row, or a run not committed yet, while the agent works.
 	const going = busy && (row === undefined || index === goingIndex(committed));
 	const committedAt = useMemo(() => new Set(steps.map((step) => entryTime(entryOf(step)))), [steps]);
-	const streamingBefore = useStreamingSteps(model.live, going, false, committedAt);
+	const streamingBefore = useStreamingSteps(model.live, going, false, committedAt, detail === 1);
 	// A streaming answer with text followed by tool calls places those calls in a separate run after the text (`after: true`).
 	const streamingAfter = useStreamingSteps(model.live, going && row === undefined, true, committedAt);
 	const streaming =

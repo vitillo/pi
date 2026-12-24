@@ -22,6 +22,7 @@ export function useStreamingSteps(
 	streams: boolean,
 	after: boolean,
 	committedAt: ReadonlySet<number>,
+	includeCallsAfterText = false,
 ): readonly StreamingStep[] {
 	const kept = useRef<readonly StreamingStep[]>(NO_STREAMING);
 	const subscribe = useCallback(
@@ -29,7 +30,9 @@ export function useStreamingSteps(
 		[live, streams],
 	);
 	return useSyncExternalStore(subscribe, () => {
-		const next = streams ? streamingStepsOf(live.get("answer"), after, committedAt) : NO_STREAMING;
+		const next = streams
+			? streamingStepsOf(live.get("answer"), after, committedAt, includeCallsAfterText)
+			: NO_STREAMING;
 		const before = kept.current;
 		if (before.length === next.length && before.every((step, i) => sameStep(step, next[i]!))) return before;
 		kept.current = next;
@@ -39,12 +42,14 @@ export function useStreamingSteps(
 
 /**
  * `answer`'s steps: its thinking (one thought, streaming while its last part is thinking) before its text, its calls on
- * the side of its text `after` names (before it when it has none yet).
+ * the side of its text `after` names (before it when it has none yet, or when `includeCallsAfterText` holds because no
+ * separate post-text line exists, as at detail 1).
  */
 function streamingStepsOf(
 	answer: LiveSlices["answer"],
 	after: boolean,
 	committedAt: ReadonlySet<number>,
+	includeCallsAfterText: boolean,
 ): readonly StreamingStep[] {
 	if (answer === undefined || committedAt.has(answer.timestamp)) return NO_STREAMING;
 	const parts = streamingParts(answer);
@@ -52,7 +57,7 @@ function streamingStepsOf(
 	const at = answer.timestamp;
 	if (!after && parts.thinking)
 		steps.push({ kind: "thought", at, streaming: answer.content.at(-1)?.type === "thinking" });
-	if (parts.text === after) {
+	if (parts.text === after || (!after && includeCallsAfterText)) {
 		for (const part of answer.content)
 			if (part.type === "toolCall") steps.push({ kind: "call", at, toolCall: part.id, name: part.name });
 	}

@@ -70,7 +70,7 @@ export function ActivityRow(props: {
 	const calls = useMemo(() => steps.flatMap((step) => (step.kind === "call" ? [step.call] : [])), [steps]);
 	const statuses = useStatuses(model.live, calls);
 	const committedAt = useMemo(() => new Set(steps.map((step) => entryTime(entryOf(step)))), [steps]);
-	const streaming = useStreamingSteps(model.live, state !== "settled", props.after, committedAt);
+	const streaming = useStreamingSteps(model.live, state !== "settled", props.after, committedAt, state === "going");
 	// Whether this element saw its run going on: only then are its new steps and its end happening before the reader.
 	// State set during render, React's way (a ref written here would keep what a dropped render saw).
 	const [watched, setWatched] = useState(false);

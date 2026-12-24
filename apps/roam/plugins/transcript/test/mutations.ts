@@ -661,9 +661,9 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "a run's line renders when a step comes, never per token",
 		file: `${T}/rows/activity-row.tsx`,
-		find: 'const streaming = useStreamingSteps(model.live, state !== "settled", props.after, committedAt);',
+		find: 'const streaming = useStreamingSteps(model.live, state !== "settled", props.after, committedAt, state === "going");',
 		replace:
-			'const streaming = useStreamingSteps(model.live, state !== "settled", props.after, committedAt);\n\tuseLiveSlice("answer");',
+			'const streaming = useStreamingSteps(model.live, state !== "settled", props.after, committedAt, state === "going");\n\tuseLiveSlice("answer");',
 		tests: PAGE,
 		fails: "the line rendered for a token",
 	},
