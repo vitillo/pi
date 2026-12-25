@@ -1,8 +1,8 @@
-// Manual drag-and-drop and menu reordering for sessions in the coding rail (Pinned and each level's unpinned
-// sessions). Dragging keeps the row's mention/URL payload intact so dropping onto a composer still inserts a mention
-// chip, while dropping onto a sibling session in the same section reorders it. Marks are written lazily through
-// `MyMarks` only when a reorder runs (no hold opened at rest), with per-scope optimistic ordering so the dropped row
-// moves without waiting for a server round-trip or re-rendering other levels.
+// Manual drag-and-drop and menu reordering for sessions in the coding rail (each container's pinned sessions and
+// unpinned sessions independently). Dragging keeps the row's mention/URL payload intact so dropping onto a composer
+// still inserts a mention chip, while dropping onto a sibling session in the same group reorders it. Marks are written
+// lazily through `MyMarks` only when a reorder runs (no hold opened at rest), with per-scope optimistic ordering so
+// the dropped row moves without waiting for a server round-trip or re-rendering other levels.
 
 import { MyMarks, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { namedContext, useAction, useHeld } from "@earendil-works/pi-roam/v1/web";
@@ -24,11 +24,13 @@ import { codingPlugin } from "./plugin.ts";
 import type { ReorderCalls } from "./rail-model.ts";
 import { type DropEdge, dropTargetIndex, type OrderEntry, type OrderWrite, planReorder } from "./rail-order.ts";
 
-/** Identifies a reorderable session list: either the Pinned section or a level's unpinned sessions. */
-export type ReorderScope = "pinned" | `level:${WorkspaceId}`;
+/** Identifies a reorderable session group within a container: either its pinned sessions or its unpinned sessions. */
+export type ReorderScope = `pinned:${WorkspaceId}` | `level:${WorkspaceId}`;
 
-/** The Pinned section's reorder scope. */
-export const PINNED_SCOPE: ReorderScope = "pinned";
+/** Level `workspace`'s pinned session reorder scope. */
+export function pinnedLevelScope(workspace: WorkspaceId): ReorderScope {
+	return `pinned:${workspace}`;
+}
 
 /** Level `workspace`'s unpinned session reorder scope. */
 export function levelScope(workspace: WorkspaceId): ReorderScope {
@@ -191,7 +193,7 @@ export class RailReorderStore {
 	reorder(scope: ReorderScope, entries: readonly OrderEntry[], movedId: WorkspaceId, targetIndex: number): void {
 		const writes = planReorder(entries, movedId, targetIndex);
 		if (writes.length === 0) return;
-		const mark = scope === PINNED_SCOPE ? PinnedOrder.name : SessionOrder.name;
+		const mark = scope.startsWith("pinned:") ? PinnedOrder.name : SessionOrder.name;
 		const prev = this.#pending.get(scope);
 		if (prev?.timer !== undefined) clearTimeout(prev.timer);
 		const generation = ++this.#generation;
@@ -418,7 +420,6 @@ export function useSessionDragHandlers(
 	session: WorkspaceId,
 	entriesRef: RefObject<readonly OrderEntry[]>,
 	enabled: boolean,
-	itemAttr: "data-coding-item" | "data-coding-pinned-item",
 ): {
 	readonly onDragStart?: (event: DragEvent<HTMLElement>) => void;
 	readonly onDragOver?: (event: DragEvent<HTMLElement>) => void;
@@ -429,7 +430,7 @@ export function useSessionDragHandlers(
 	return useMemo(() => {
 		if (store === undefined || !enabled) return {};
 		const isOwnItem = (event: DragEvent<HTMLElement>): boolean =>
-			(event.target as Element | null)?.closest(`[${itemAttr}]`) === event.currentTarget;
+			(event.target as Element | null)?.closest("[data-coding-item]") === event.currentTarget;
 		return {
 			onDragStart: (event: DragEvent<HTMLElement>) => {
 				if (!isOwnItem(event)) return;
@@ -460,7 +461,7 @@ export function useSessionDragHandlers(
 				store.endDrag();
 			},
 		};
-	}, [store, scope, session, entriesRef, enabled, itemAttr]);
+	}, [store, scope, session, entriesRef, enabled]);
 }
 
 /** Menu reorder callbacks (`Move up` / `Move down`) supplied to the built-in row menu by its surrounding list. */

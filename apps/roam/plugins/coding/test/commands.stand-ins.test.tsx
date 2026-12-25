@@ -19,14 +19,14 @@ import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { DESKTOP, PHONE } from "@earendil-works/pi-roam/v1/testing";
 import type { PageStandIns } from "@earendil-works/pi-roam/v1/testing/page";
 import { waitFor } from "@testing-library/dom";
-import { at, codingStandIns, DEPLOY_FIX, LOOSE, P3, PI, sessionModels } from "../../../test/coding-stand-ins.tsx";
+import { at, codingStandIns, DEPLOY_FIX, P3, PI, sessionModels } from "../../../test/coding-stand-ins.tsx";
 import { menuClosed, menuRows, openMenu, pickRow, piKeysStandIn } from "../../../test/command-menu-rows.ts";
 import { pathTo } from "../../../test/page-tools.ts";
 import { onPlatform } from "../../../test/platform.ts";
 import codingFrameProbe from "../../../test/plugins/coding-frame-probe/web.tsx";
 import codingSide from "../../../test/plugins/coding-side/web.tsx";
 import { CodingApp } from "../contract.ts";
-import { Pinned, PinnedSessions } from "../pins.ts";
+import { Pinned } from "../pins.ts";
 
 const NOTES = "roam-test-coding-side.notes";
 
@@ -198,11 +198,7 @@ describe("the coding app's commands", () => {
 			await waitFor(() => assert.equal(fold.getAttribute("aria-expanded"), "false"));
 			await openMenu(page, "Pin session");
 			page.behavior.setMark(DEPLOY_FIX, Pinned.name, true);
-			// Wait for a later change: Pinned shows another session, not the one whose mark just changed.
-			page.behavior.setMark(LOOSE, Pinned.name, true);
-			page.behavior.setRows(PinnedSessions, PI, [LOOSE]);
-			await waitFor(() => assert.ok(document.querySelector(`[data-coding-pinned-item='${LOOSE}']`) !== null));
-			assert.deepEqual(offered(), ["Unpin session"], "Unpin follows the mark behind a fold");
+			await waitFor(() => assert.deepEqual(offered(), ["Unpin session"], "Unpin follows the mark behind a fold"));
 		});
 
 		it("offers Pin with the sidebar collapsed", async () => {
@@ -214,18 +210,14 @@ describe("the coding app's commands", () => {
 			assert.deepEqual(offered(), ["Pin session"]);
 		});
 
-		it("withdraws both when the rail's root refuses Pinned", async () => {
+		it("still offers Pin/Unpin in a project when Global is inert", async () => {
 			page = await opened(at([PI, P3, DEPLOY_FIX]));
-			// The reader stays present at the session and its parent when Global becomes inert.
 			page.behavior.setTicks(P3, ["rename"]);
 			page.behavior.setMark(DEPLOY_FIX, Pinned.name, true);
-			page.behavior.setRows(PinnedSessions, PI, [DEPLOY_FIX]);
-			await waitFor(() => assert.ok(document.querySelector(`[data-coding-pinned-item='${DEPLOY_FIX}']`) !== null));
+			page.behavior.setTicks(PI, "inert");
 			await openMenu(page);
 			await waitFor(() => assert.ok(offered().length > 0));
 			assert.deepEqual(offered(), ["Unpin session"]);
-			page.behavior.setTicks(PI, "inert");
-			await waitFor(() => assert.deepEqual(offered(), []));
 			assert.ok(menuRows().includes("Rename session"), "the session still has its commands");
 		});
 

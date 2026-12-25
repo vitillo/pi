@@ -7,10 +7,9 @@ import { describe, it } from "node:test";
 import type { ChildRow, WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { ids } from "@earendil-works/pi-roam/v1/testing";
-import { PinnedOrder, SessionOrder } from "../pins.ts";
+import { Pinned, PinnedOrder, SessionOrder } from "../pins.ts";
 import {
 	applyPendingOrder,
-	applyPendingPinnedOrder,
 	dropTargetIndex,
 	ORDER_STEP,
 	type OrderEntry,
@@ -24,7 +23,17 @@ const B = ids.workspace("s-b");
 const C = ids.workspace("s-c");
 const D = ids.workspace("s-d");
 
-function sessionChild(workspace: WorkspaceId, touchedAt: number, order?: number, inert = false): ChildRow {
+function sessionChild(
+	workspace: WorkspaceId,
+	touchedAt: number,
+	order?: number,
+	inert = false,
+	opts: { pinned?: boolean; pinnedOrder?: number } = {},
+): ChildRow {
+	const marks: Record<string, string | number | boolean> = {};
+	if (order !== undefined) marks[SessionOrder.name] = order;
+	if (opts.pinned) marks[Pinned.name] = true;
+	if (opts.pinnedOrder !== undefined) marks[PinnedOrder.name] = opts.pinnedOrder;
 	return {
 		workspace,
 		kind: SessionWorkspace.name,
@@ -38,7 +47,7 @@ function sessionChild(workspace: WorkspaceId, touchedAt: number, order?: number,
 					attention: "none",
 					summary: null,
 					access: { private: false, count: 0, elevated: 0 },
-					marks: order === undefined ? {} : { [SessionOrder.name]: order },
+					marks,
 				},
 	};
 }
@@ -79,7 +88,20 @@ describe("rail-order", () => {
 		);
 	});
 
-	it("applies optimistic pending overrides and returns the original array when unused", () => {
+	it("sorts pinned sessions above unpinned sessions within a level, each by its own order mark then activity", () => {
+		const children = [
+			sessionChild(D, 900), // newest unpinned
+			sessionChild(A, 100, 1000, false, { pinned: true, pinnedOrder: 2000 }), // pinned #2
+			sessionChild(B, 50, 2000, false, { pinned: true, pinnedOrder: 1000 }), // pinned #1
+			sessionChild(C, 200, undefined, false, { pinned: true }), // newly pinned (PinnedOrder 0) -> top of pinned
+		];
+		assert.deepEqual(
+			sortSessions(children).map((row) => row.workspace),
+			[C, B, A, D],
+		);
+	});
+
+	it("applies optimistic pending overrides for both SessionOrder and PinnedOrder and returns original when unused", () => {
 		const rows = [sessionChild(A, 300, 1000), sessionChild(B, 200, 2000), sessionChild(C, 100, 3000)];
 		assert.equal(applyPendingOrder(rows, undefined), rows);
 		assert.equal(applyPendingOrder(rows, new Map([[D, 500]])), rows);
@@ -90,13 +112,13 @@ describe("rail-order", () => {
 		);
 
 		const pinned = [
-			{ row: A, touchedAt: 300, marks: { [PinnedOrder.name]: 1000 } },
-			{ row: B, touchedAt: 200, marks: { [PinnedOrder.name]: 2000 } },
+			sessionChild(A, 300, undefined, false, { pinned: true, pinnedOrder: 1000 }),
+			sessionChild(B, 200, undefined, false, { pinned: true, pinnedOrder: 2000 }),
 		];
-		assert.equal(applyPendingPinnedOrder(pinned, undefined), pinned);
-		const reorderedPinned = applyPendingPinnedOrder(pinned, new Map([[B, 500]]));
+		assert.equal(applyPendingOrder(pinned, undefined, PinnedOrder.name), pinned);
+		const reorderedPinned = applyPendingOrder(pinned, new Map([[B, 500]]), PinnedOrder.name);
 		assert.deepEqual(
-			reorderedPinned.map((r) => r.row),
+			reorderedPinned.map((r) => r.workspace),
 			[B, A],
 		);
 	});

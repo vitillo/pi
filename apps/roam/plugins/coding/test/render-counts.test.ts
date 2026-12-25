@@ -103,7 +103,7 @@ const RAIL_ROW: ReadonlySet<string> = new Set([
 ]);
 
 describe("what the coding app renders again", { skip: BROWSER_SKIP }, () => {
-	it("Pin draws only the session's own level and the Pinned section (desktop)", async () => {
+	it("Pin draws only the session's own level and keeps the pinned row in its container (desktop)", async () => {
 		const w = await codingWorld(DESKTOP);
 		try {
 			const { browser } = w.page;
@@ -120,52 +120,35 @@ describe("what the coding app renders again", { skip: BROWSER_SKIP }, () => {
 			const pin = "[data-coding-menu] [data-coding-action='pi.coding.pin']";
 			await browser.wait(`document.querySelector("${pin}") !== null`);
 			await browser.click(pin);
-			await browser.wait(`document.querySelector("[data-coding-pinned] ${row}") !== null`);
-			await browser.wait(`document.querySelector("[data-coding-places] ${row}") === null`);
+			await browser.wait(`document.querySelector("[data-coding-item='${w.loose}'][data-coding-pinned]") !== null`);
 			const presence = `window.levelChildren["${w.pi}"]?.find(c => c.workspace === "${w.loose}")?.presence`;
 			await browser.wait(`${presence}?.marks?.["${Pinned.name}"] === true`);
 			assert.deepEqual(Object.keys(await rendersOf(w, "level-view")), [w.pi], "Pin renders only its level");
-			assert.deepEqual(
-				Object.keys(await rendersOf(w, "data-coding-pinned-item")),
-				[w.loose],
-				"Pinned draws its row",
-			);
 			assert.deepEqual(Object.keys(await rendersOf(w, "data-coding-row")), [w.loose], "no unrelated row draws");
 			assert.equal(
-				await browser.evaluate(`document.activeElement?.matches("[data-coding-pinned] ${row}")`),
+				await browser.evaluate(`document.activeElement?.matches("[data-coding-places] ${row}")`),
 				true,
-				"Pin hands focus to Pinned",
+				"Pin keeps focus on the row",
 			);
-			const [label, name] = await browser.evaluate<number[]>(`(() => {
-				const range = document.createRange();
-				return ["[data-coding-pinned-label]", "[data-coding-pinned] [data-coding-row-name]"].map(selector => {
-					range.selectNodeContents(document.querySelector(selector));
-					return range.getBoundingClientRect().left;
-				});
-			})()`);
-			assert.ok(Math.abs(label - name) < 0.5, `Pinned at ${label}, the root session's name at ${name}`);
 			await reset(w);
 			await report(w, w.loose);
 			await browser.wait(
-				`document.querySelector("[data-coding-pinned-item='${w.loose}'] [data-session-mark='working']") !== null`,
+				`document.querySelector("[data-coding-item='${w.loose}'] [data-session-mark='working']") !== null`,
 			);
 			await browser.wait(`${presence}?.attention === "working"`);
-			assert.deepEqual(await rendersOf(w, "level-view"), {}, "a pinned row's facts render no level");
 			assert.deepEqual(await rendersOf(w, "data-coding-app"), {}, "a pinned row's facts render no frame");
 			assert.deepEqual(Object.keys(await rendersOf(w, "data-coding-row")), [w.loose], "only the pinned row draws");
 			await browser.click("[data-coding-things-switch='content']");
 			await browser.wait('document.querySelector("[data-coding-things-label]") !== null');
 			const nested = `[data-coding-level='${w.p3}'] > [role='group'] li`;
 			await browser.wait(`document.querySelector("${nested}") !== null`);
-			const [tree, global, inside] = await browser.evaluate<number[]>(`(() => {
+			const [global, inside] = await browser.evaluate<number[]>(`(() => {
 				const box = (selector) => document.querySelector(selector).getBoundingClientRect();
 				return [
-					box("[data-coding-places] [data-coding-item]").top - box("[data-coding-pinned-item]").bottom,
 					box("[data-coding-things-label]").top - box("[data-coding-archive-fold]").bottom,
 					box("${nested}").top - box("[data-coding-item='${w.deployFix}']").bottom,
 				];
 			})()`);
-			assert.ok(Math.abs(tree - 12) < 0.5, `Pinned to the tree: ${tree}px`);
 			assert.ok(Math.abs(global - 12) < 0.5, `Archive to Global: ${global}px`);
 			assert.ok(Math.abs(inside) < 0.5, `Session to unlabelled things: ${inside}px`);
 			assert.deepEqual(browser.errors, []);

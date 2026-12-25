@@ -36,14 +36,7 @@ import { InboxDeclines } from "./inbox-declines.tsx";
 import { InboxView } from "./inbox-view.tsx";
 import { RailThingsCommands } from "./pane-commands.tsx";
 import { RailCompactTop } from "./rail-compact-top.tsx";
-import {
-	CanPinProvider,
-	RailPinsProvider,
-	RailRootProvider,
-	type ShownPins,
-	StartPlaceProvider,
-	useRailModel,
-} from "./rail-data.tsx";
+import { RailPinsProvider, RailRootProvider, StartPlaceProvider, useRailModel } from "./rail-data.tsx";
 import { RailFoot, type RailFootFrame } from "./rail-foot.tsx";
 import { InboxCommand, RailInboxProvider } from "./rail-inbox.tsx";
 import { FocusTitle } from "./screen-title.tsx";
@@ -118,16 +111,11 @@ function Frame({
 	const drawer = useSheet();
 	// Where the start composer makes its session while it shows: the rail selects it.
 	const [startPlace, setStartPlace] = useState<WorkspaceId>();
-	const [pins, setPins] = useState<ShownPins>();
 	const routedInbox = route.value.kind === "inbox";
-	const model = useRailModel(railRoot, path, routedInbox ? null : focus, startPlace, pins, drawer.close);
+	const model = useRailModel(railRoot, path, routedInbox ? null : focus, startPlace, drawer.close);
 	const view = useMemo(() => <RailView model={model} />, [model]);
 	const compact = useMemo(() => <RailCompactTop model={model} />, [model]);
-	const rail = (
-		<RailPinsProvider shown={pins} report={setPins}>
-			{view}
-		</RailPinsProvider>
-	);
+	const rail = <RailPinsProvider>{view}</RailPinsProvider>;
 	const me = useMe();
 	const person = me?.kind === "person" ? me.person : undefined;
 	const inbox = useInbox(person);
@@ -168,7 +156,7 @@ function Frame({
 									)}
 								</Inset>
 							) : (
-								<CanPinProvider value={pins !== undefined}>{children}</CanPinProvider>
+								children
 							)}
 						</AppFrame>
 					</RailInboxProvider>

@@ -1,11 +1,12 @@
-// Manual session reordering in the coding rail on page stand-ins:
+// Manual session reordering in the rail on page stand-ins:
 // - Dragging a session over a sibling in the same project shows the drop indicator, reorders immediately, writes
 //   `SessionOrder` marks via `MyMarks`, and keeps mention-drag payload intact.
 // - Cross-project drags do not reorder sessions in another level.
 // - Newly started sessions (no order mark) appear on top of manually ordered unpinned sessions.
 // - Menu actions (`Move up` / `Move down`) reorder sessions on desktop and phone.
-// - Pinned sessions can be reordered in the Pinned section (`PinnedOrder`), and unpinning a manually ordered pinned
-//   session clears `PinnedOrder` back to `0`.
+// - Pinned sessions live at the top of their own container (Global or project), can be reordered among that
+//   container's pinned sessions with `PinnedOrder` (never across pinned/unpinned boundary), and unpinning a manually
+//   ordered pinned session clears `PinnedOrder` back to `0`.
 
 import assert from "node:assert/strict";
 import { afterEach, describe, it } from "node:test";
@@ -18,7 +19,7 @@ import { droppedMentions } from "@earendil-works/pi-roam/v1/web/mentions";
 import { fireEvent, waitFor } from "@testing-library/dom";
 import { at, codingStandIns, DEPLOY_FIX, LOOSE, P3, PI, sessionPlace } from "../../../test/coding-stand-ins.tsx";
 import { dragData } from "../../../test/drag-data.ts";
-import { Pinned, PinnedOrder, PinnedSessions, SessionOrder } from "../pins.ts";
+import { Pinned, PinnedOrder, SessionOrder } from "../pins.ts";
 
 let page: PageStandIns | undefined;
 
@@ -43,10 +44,12 @@ function sessionIdsInLevel(level: WorkspaceId): string[] {
 	].map((el) => el.dataset.codingItem!);
 }
 
-function pinnedIds(): string[] {
-	return [...document.querySelectorAll<HTMLElement>("[data-coding-pinned-item]")].map(
-		(el) => el.dataset.codingPinnedItem!,
-	);
+function pinnedIdsInLevel(level: WorkspaceId): string[] {
+	return [
+		...document.querySelectorAll<HTMLElement>(
+			`[data-coding-level='${level}'] > ul > [data-coding-item-of='session'][data-coding-pinned]`,
+		),
+	].map((el) => el.dataset.codingItem!);
 }
 
 function markWrites(): unknown[] {
@@ -187,36 +190,60 @@ describe("manual session reordering in the rail", () => {
 		assert.deepEqual(page.errors, []);
 	});
 
-	it("reorders pinned sessions by drag-and-drop with PinnedOrder and clears PinnedOrder on unpin", async () => {
-		page = await codingStandIns({ address: at([PI]), viewport: DESKTOP }, context);
-		page.behavior.setMark(LOOSE, Pinned.name, true);
+	it("reorders pinned sessions within their own project with PinnedOrder, blocks drags across pinned/unpinned, and clears PinnedOrder on unpin", async () => {
+		const s2 = ids.session("s-two");
+		const s3 = ids.session("s-three");
+		page = await codingStandIns(
+			{
+				address: at([PI, P3]),
+				viewport: DESKTOP,
+				inP3: [
+					{ ...sessionPlace(s2, "Second pinned"), facts: { touchedAt: ids.epochMs(200) } },
+					{ ...sessionPlace(s3, "Unpinned newer"), facts: { touchedAt: ids.epochMs(500) } },
+				],
+			},
+			context,
+		);
 		page.behavior.setMark(DEPLOY_FIX, Pinned.name, true);
-		page.behavior.setRows(PinnedSessions, PI, [LOOSE, DEPLOY_FIX]);
-		await present(`[data-coding-pinned-item='${DEPLOY_FIX}']`);
-		assert.deepEqual(pinnedIds(), [LOOSE, DEPLOY_FIX]);
+		page.behavior.setMark(s2, Pinned.name, true);
+		await present(`[data-coding-item='${DEPLOY_FIX}'][data-coding-pinned]`);
+		await present(`[data-coding-item='${s2}'][data-coding-pinned]`);
+		// Pinned sessions appear at the top of P3 above the newer unpinned session, and NEVER at PI (global).
+		assert.deepEqual(pinnedIdsInLevel(P3), [s2, DEPLOY_FIX]);
+		assert.deepEqual(sessionIdsInLevel(P3), [s2, DEPLOY_FIX, s3]);
+		assert.deepEqual(sessionIdsInLevel(PI), [LOOSE]);
 
-		const draggedLink = await present(`[data-coding-pinned-item='${DEPLOY_FIX}'] [data-coding-row='${DEPLOY_FIX}']`);
-		const topItem = await present(`[data-coding-pinned-item='${LOOSE}']`);
-		stubRect(topItem);
+		// Dragging a pinned session onto an unpinned sibling in the same project is ignored (separate scopes).
+		const unpinnedItem = await present(`[data-coding-item='${s3}']`);
+		const draggedLink = await present(`[data-coding-item='${DEPLOY_FIX}'] [data-coding-row='${DEPLOY_FIX}']`);
+		stubRect(unpinnedItem);
+		const crossData = dragData();
+		fireEvent(draggedLink, dragEvent("dragstart", crossData));
+		fireEvent(unpinnedItem, dragEvent("dragover", crossData, 5));
+		assert.equal(unpinnedItem.dataset.codingDrop, undefined);
+		fireEvent(unpinnedItem, dragEvent("drop", crossData, 5));
+		assert.deepEqual(markWrites(), []);
 
+		// Dragging DEPLOY_FIX before s2 reorders pinned sessions within P3 using PinnedOrder.
+		const topPinned = await present(`[data-coding-item='${s2}']`);
+		stubRect(topPinned);
 		const data = dragData();
 		fireEvent(draggedLink, dragEvent("dragstart", data));
-		fireEvent(topItem, dragEvent("dragover", data, 5));
-		await waitFor(() => assert.equal(topItem.dataset.codingDrop, "before"));
-		fireEvent(topItem, dragEvent("drop", data, 5));
+		fireEvent(topPinned, dragEvent("dragover", data, 5));
+		await waitFor(() => assert.equal(topPinned.dataset.codingDrop, "before"));
+		fireEvent(topPinned, dragEvent("drop", data, 5));
 
-		await waitFor(() => assert.deepEqual(pinnedIds(), [DEPLOY_FIX, LOOSE]));
+		await waitFor(() => assert.deepEqual(sessionIdsInLevel(P3), [DEPLOY_FIX, s2, s3]));
 		await waitFor(() => assert.equal(markWrites().length, 2));
 		assert.deepEqual(markWrites(), [
 			{ workspace: DEPLOY_FIX, row: DEPLOY_FIX, mark: PinnedOrder.name, value: 1000 },
-			{ workspace: LOOSE, row: LOOSE, mark: PinnedOrder.name, value: 2000 },
+			{ workspace: s2, row: s2, mark: PinnedOrder.name, value: 2000 },
 		]);
 
 		// Simulate the server reflecting the PinnedOrder mark on DEPLOY_FIX, then unpin it: PinnedOrder clears to 0.
 		page.behavior.setMark(DEPLOY_FIX, PinnedOrder.name, 1000);
-		page.behavior.setMark(LOOSE, PinnedOrder.name, 2000);
-		page.behavior.setRows(PinnedSessions, PI, [DEPLOY_FIX, LOOSE]);
-		await page.user.click(await present(`[data-coding-pinned-item='${DEPLOY_FIX}'] [data-coding-more]`));
+		page.behavior.setMark(s2, PinnedOrder.name, 2000);
+		await page.user.click(await present(`[data-coding-item='${DEPLOY_FIX}'] [data-coding-more]`));
 		await page.user.click(await present("[data-coding-menu] [data-coding-action='pi.coding.unpin']"));
 		await waitFor(() => assert.equal(markWrites().length, 4));
 		assert.deepEqual(markWrites().slice(2), [

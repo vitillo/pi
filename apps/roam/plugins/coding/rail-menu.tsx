@@ -57,11 +57,12 @@ import type { RailRow } from "./contract.web.ts";
 import { messages } from "./messages.ts";
 import { closeOf } from "./open-dialog.ts";
 import styles from "./rail.module.css";
-import { useCanPin, usePinSource } from "./rail-data.tsx";
+import { usePinSource } from "./rail-data.tsx";
 import { RailDialogView } from "./rail-dialogs.tsx";
 import { OpenRowMenu } from "./rail-keys.ts";
 import {
 	builtInMenu,
+	isPinned,
 	type MenuIconName,
 	type MenuItem,
 	type MenuLevels,
@@ -95,6 +96,7 @@ export function RowActions({
 	menus,
 	end,
 	status,
+	pinMark,
 	access,
 	children,
 }: {
@@ -106,6 +108,7 @@ export function RowActions({
 	readonly menus: RailMenus;
 	readonly end: ReactNode;
 	readonly status?: ReactNode;
+	readonly pinMark?: ReactNode;
 	readonly access?: ReactNode;
 	readonly children: (props: AnchorHTMLAttributes<HTMLAnchorElement>) => ReactNode;
 }) {
@@ -135,14 +138,22 @@ export function RowActions({
 		withNeighbours ? levels.sessions?.at(-1) : undefined,
 		levels.sessions ?? NO_PATH,
 	);
-	const canPin = useCanPin(state.open && levels.sessions !== undefined);
+	const canPin = state.open && levels.sessions !== undefined;
 	const marks = usePinSource().usePin(canPin ? row : undefined);
-	const move = useRowFocus(link, row, withNeighbours, sessions);
+	const focusRow = useRef(false);
+	const pinFocus = useRowFocus(link, row, state.open, withNeighbours, sessions);
 	const pin: PinCall | undefined =
 		marks.kind === "ready"
-			? (session, pinned, ctx) => {
-					move.current = pinned ? { kind: "pin" } : { kind: "unpin", path: marks.value.path };
-					return marks.value.pin(session, pinned, ctx);
+			? async (session, pinned, ctx) => {
+					focusRow.current = true;
+					pinFocus.current = { from: row.kind === "workspace" && isPinned(row) };
+					try {
+						await marks.value.pin(session, pinned, ctx);
+					} catch (error) {
+						focusRow.current = false;
+						pinFocus.current = undefined;
+						throw error;
+					}
 				}
 			: undefined;
 	const reorder = useSessionMove();
@@ -185,10 +196,13 @@ export function RowActions({
 		<MenuActions
 			access={access}
 			end={end}
+			focusRow={focusRow}
 			head={head}
+			link={link}
 			menu={menu}
 			name={row.name}
 			narrow={narrow}
+			pinMark={pinMark}
 			state={state}
 			status={status}
 		>
@@ -217,18 +231,30 @@ export function RowActions({
 /** A pin hold failure is a notice inside the menu, not a refusal of the row's other actions. */
 type LineMenu = RowMenu & { readonly pinNotice?: ReactNode };
 
-/** Where a pin action sends its session; Unpin can return it behind a fold. */
-type PinMove = { kind: "pin" } | { kind: "unpin"; path: readonly WorkspaceId[] };
-
-/** A moved or archived row loses its trigger. Hand focus on after both sections have committed the move. */
+/**
+ * A moved or archived row loses its trigger or shifts inside its level list. Hand focus back to the row after
+ * Pin/Unpin reorders it in place, or on to its neighbour when Archive/Delete unmounts it.
+ */
 function useRowFocus(
 	link: RefObject<HTMLAnchorElement | null>,
 	row: RailRow,
+	open: boolean,
 	held: boolean,
 	sessions: MenuLevels["sessions"],
 ) {
-	const move = useRef<PinMove | undefined>(undefined);
+	const pinFocus = useRef<{ from: boolean } | undefined>(undefined);
 	const neighbour = useRef<WorkspaceId | undefined>(undefined);
+	const pinned = row.kind === "workspace" && isPinned(row);
+	useEffect(() => {
+		const pending = pinFocus.current;
+		if (pending === undefined || open || pinned === pending.from) return;
+		pinFocus.current = undefined;
+		const anchor = link.current;
+		if (!anchor?.isConnected) return;
+		if (document.activeElement === document.body || anchor.parentElement?.contains(document.activeElement)) {
+			anchor.focus();
+		}
+	}, [open, pinned, link]);
 	useLayoutEffect(() => {
 		if (held && row.kind === "workspace") {
 			neighbour.current = nextOf(row, sessions);
@@ -238,38 +264,20 @@ function useRowFocus(
 		const anchor = link.current;
 		if (!anchor || row.kind !== "workspace") return;
 		return () => {
-			// The menu can close before the Selection moves its row and leave focus on the body.
-			const pending = move.current !== undefined && document.activeElement === document.body;
-			if (!held && !pending && !anchor.parentElement?.contains(document.activeElement)) return;
-			// The frame owns the scroll area even when a plugin replaces RailView. A plugin's section
-			// may repeat the same session, so only look for links in the destination section.
+			if (!held && !anchor.parentElement?.contains(document.activeElement)) return;
+			// The frame owns the scroll area even when a plugin replaces RailView.
 			const rail = anchor.closest("[data-coding-rail-scroll]");
 			if (!rail) return;
-			const section = anchor.closest("[data-coding-pinned], [data-coding-places]");
+			const section = anchor.closest("[data-coding-places]");
 			const rows = [...(section?.querySelectorAll<HTMLElement>("[data-coding-row]") ?? [])];
 			const at = rows.indexOf(anchor);
 			queueMicrotask(() => {
 				if (anchor.isConnected || !rail.isConnected) return;
 				const places = rail.querySelector("[data-coding-places]");
-				const pinned = rail.querySelector("[data-coding-pinned]");
-				const find = (where: Element | null, id: WorkspaceId | undefined) =>
-					id === undefined ? null : where?.querySelector<HTMLElement>(`[data-coding-row='${id}']`);
-				const destination = move.current;
-				let target: HTMLElement | null | undefined;
-				switch (destination?.kind) {
-					case "pin":
-						target = find(pinned, row.workspace);
-						break;
-					case "unpin":
-						// Unpin never opens a fold. Focus the nearest visible place if the row is hidden.
-						for (let i = destination.path.length - 1; i >= 0 && !target; --i) {
-							target = find(places, destination.path[i]);
-						}
-						break;
-					case undefined:
-						target = find(places, neighbour.current) ?? find(pinned, neighbour.current);
-						break;
-				}
+				const target =
+					neighbour.current === undefined
+						? null
+						: places?.querySelector<HTMLElement>(`[data-coding-row='${neighbour.current}']`);
 				const next =
 					target ??
 					rows.slice(at + 1).find((e) => e.isConnected) ??
@@ -278,8 +286,8 @@ function useRowFocus(
 				next?.focus();
 			});
 		};
-	}, [link, row.kind, row.workspace, held]);
-	return move;
+	}, [link, row.kind, held]);
+	return pinFocus;
 }
 
 /**
@@ -323,8 +331,11 @@ export function MenuActions({
 	state,
 	end,
 	status,
+	pinMark,
 	access,
 	controls,
+	link,
+	focusRow,
 	children,
 }: {
 	readonly menu: LineMenu;
@@ -334,8 +345,11 @@ export function MenuActions({
 	readonly state: MenuState;
 	readonly end: ReactNode;
 	readonly status?: ReactNode;
+	readonly pinMark?: ReactNode;
 	readonly access?: ReactNode;
 	readonly controls?: ReactNode;
+	readonly link?: RefObject<HTMLAnchorElement | null>;
+	readonly focusRow?: RefObject<boolean>;
 	readonly children: ReactNode;
 }) {
 	const { dialog, setDialog } = state;
@@ -355,6 +369,7 @@ export function MenuActions({
 					name={name}
 					onDialog={setDialog}
 					onOpen={state.setSheet}
+					pinMark={pinMark}
 					status={status}
 				>
 					{children}
@@ -366,11 +381,14 @@ export function MenuActions({
 					controls={controls}
 					editing={dialog?.kind === "rename"}
 					end={end}
+					focusRow={focusRow}
+					link={link}
 					menu={menu}
 					more={state.more}
 					name={name}
 					note={head.note}
 					onDialog={setDialog}
+					pinMark={pinMark}
 					status={status}
 				>
 					{children}
@@ -385,17 +403,19 @@ export function MenuActions({
  * A line's end: one cell at its end holding its words, or `status` (its status mark, where the row's kind gives one) in
  * their place while it draws a mark, so a column of rows' marks and words all end at one edge, with no box kept for a
  * mark a row hasn't; `children` (a desktop's ⋯ and the controls shown with it) in the same cell, shown in place of
- * either (rail.module.css); then `after` (a phone's ⋯). `access` (a place's access mark) stands before the cell: it
- * stays while ⋯ or a mark takes the words' place.
+ * either (rail.module.css); then `after` (a phone's ⋯). `pinMark` and `access` stand before the cell: they stay while
+ * ⋯ or a mark takes the words' place.
  */
 export function LineEnd({
 	status,
 	words,
+	pinMark,
 	access,
 	after,
 	children,
 }: {
 	readonly status?: ReactNode;
+	readonly pinMark?: ReactNode;
 	readonly access?: ReactNode;
 	readonly words: ReactNode;
 	readonly after?: ReactNode;
@@ -403,6 +423,7 @@ export function LineEnd({
 }) {
 	return (
 		<span className={styles.end}>
+			{pinMark}
 			{access}
 			<span className={styles.cell}>
 				{/* The mark before the words: the rule hiding the words while a mark shows is a sibling rule (rail.module.css). */}
@@ -442,8 +463,11 @@ function DesktopActions({
 	editing,
 	end,
 	status,
+	pinMark,
 	access,
 	controls,
+	link,
+	focusRow,
 	children,
 }: {
 	readonly menu: LineMenu;
@@ -455,8 +479,11 @@ function DesktopActions({
 	readonly editing: boolean;
 	readonly end: ReactNode;
 	readonly status: ReactNode;
+	readonly pinMark: ReactNode;
 	readonly access: ReactNode;
 	readonly controls: ReactNode;
+	readonly link?: RefObject<HTMLAnchorElement | null>;
+	readonly focusRow?: RefObject<boolean>;
 	readonly children: ReactNode;
 }) {
 	const { t } = useMessages(messages);
@@ -473,9 +500,13 @@ function DesktopActions({
 	const finalFocus: MenuPopupProps["finalFocus"] = (closeType) => {
 		const back = !toDialog.current && (closeType === "keyboard" || closeType === "");
 		const from = keyedFrom.current;
+		const toRow = focusRow?.current === true;
 		toDialog.current = false;
 		keyedFrom.current = null;
-		return back && from !== null ? from : back;
+		if (toRow && focusRow) focusRow.current = false;
+		if (!back) return false;
+		if (toRow && link?.current) return link.current;
+		return from !== null ? from : back;
 	};
 	const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
 		// A DOM event's target: a trust boundary of the browser's. A press in the open menu (a portal, whose events
@@ -491,7 +522,7 @@ function DesktopActions({
 		<ContextMenu.Root disabled={editing} popup={context}>
 			<ContextMenu.Trigger onKeyDown={editing ? undefined : onKeyDown} render={<div className={styles.line} />}>
 				{children}
-				<LineEnd access={access} status={status} words={end}>
+				<LineEnd access={access} pinMark={pinMark} status={status} words={end}>
 					{controls}
 					<Menu.Root disabled={editing} popup={menu}>
 						<Menu.Trigger
@@ -626,6 +657,7 @@ function PhoneActions({
 	onOpen,
 	end,
 	status,
+	pinMark,
 	access,
 	children,
 }: {
@@ -636,6 +668,7 @@ function PhoneActions({
 	readonly onOpen: (open: boolean) => void;
 	readonly end: ReactNode;
 	readonly status: ReactNode;
+	readonly pinMark: ReactNode;
 	readonly access: ReactNode;
 	readonly children: ReactNode;
 }) {
@@ -673,6 +706,7 @@ function PhoneActions({
 							<MoreHorizIcon />
 						</IconButton>
 					}
+					pinMark={pinMark}
 					status={status}
 					words={end}
 				/>

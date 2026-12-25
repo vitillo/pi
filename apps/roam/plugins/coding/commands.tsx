@@ -60,7 +60,7 @@ import { Project } from "./contract.ts";
 import { messages } from "./messages.ts";
 import { PinnedOrder } from "./pins.ts";
 import { CodingApp, codingPlugin } from "./plugin.ts";
-import { clearPinnedOrder, pinChange, useCanPin, useRailRoot } from "./rail-data.tsx";
+import { clearPinnedOrder, pinChange, useRailRoot } from "./rail-data.tsx";
 import { isPinned } from "./rail-model.ts";
 import { orderOf } from "./rail-order.ts";
 import { useNewSession } from "./start.tsx";
@@ -222,7 +222,7 @@ const NO_READ = [] as const;
 /** The session frame's handlers for the reader's pin (see the file's head). */
 export function SessionPinCommands({ session }: { readonly session: SessionId }) {
 	const root = useRailRoot();
-	const canPin = useCanPin(root !== undefined && session !== root);
+	const canPin = root !== undefined && session !== root;
 	const own = useWorkspace(canPin ? session : undefined, INFO);
 	const info = own.kind === "ready" ? own.held.data.info : undefined;
 	// A read would follow `children` as long as anyone holds the parent; the watch ends with the frame.

@@ -422,11 +422,10 @@ describe("the rail over its fixtures", { skip: BROWSER_SKIP }, () => {
 			await page.open("/?view=rail&fixture=pinned");
 			await browser.wait(seen(`[data-coding-row='${RAIL.rateLimit}']`));
 			for (const id of [RAIL.loose, RAIL.fixDeploy]) {
-				const row = `[data-coding-row='${id}']`;
-				await browser.wait(seen(`[data-coding-pinned] ${row}`));
-				assert.equal(await browser.evaluate(none(`[data-coding-places] ${row}`)), true, "only in Pinned");
+				await browser.wait(seen(`[data-coding-places] [data-coding-item='${id}'][data-coding-pinned]`));
+				await browser.wait(seen(`[data-coding-item='${id}'] [data-coding-pinned-mark]`));
 			}
-			await browser.click(`[data-coding-pinned-item='${RAIL.fixDeploy}'] [data-coding-more]`);
+			await browser.click(`[data-coding-item='${RAIL.fixDeploy}'] [data-coding-more]`);
 			await browser.wait(shows("[data-coding-menu-sheet] [data-coding-action='pi.coding.unpin']"));
 			// The tree's rows, folds and switches.
 			await page.open("/?view=rail&fixture=tree");
@@ -711,7 +710,7 @@ describe("the rail's Archive across navigation", { skip: BROWSER_SKIP }, () => {
 });
 
 describe("the rail's row menu", { skip: BROWSER_SKIP }, () => {
-	it("Unpin focuses the session or its folded place, Archive of the shown one its place's start composer (desktop)", async () => {
+	it("Pin/Unpin keeps focus on the session in its level, Archive of the shown one opens its place's start composer (desktop)", async () => {
 		const w = await codingWorld(DESKTOP);
 		try {
 			const { browser } = w.page;
@@ -724,11 +723,9 @@ describe("the rail's row menu", { skip: BROWSER_SKIP }, () => {
 			await w.page.open(w.at([w.pi, w.p3, w.deployFix]));
 			const session = `[data-coding-row='${w.deployFix}']`;
 			const inLevel = `[data-coding-level='${w.p3}'] ${session}`;
-			const inPinned = `[data-coding-pinned] ${session}`;
-			const fold = `[data-coding-fold='${w.p3}']`;
+			const pinnedItem = `[data-coding-level='${w.p3}'] [data-coding-item='${w.deployFix}'][data-coding-pinned]`;
 			const act = async (action: "pin" | "unpin" | "archive") => {
-				const item = action === "unpin" ? "data-coding-pinned-item" : "data-coding-item";
-				const more = `[${item}='${w.deployFix}'] [data-coding-more]`;
+				const more = `[data-coding-item='${w.deployFix}'] [data-coding-more]`;
 				await browser.wait(shows(more));
 				await browser.click(more);
 				const pick = `[data-coding-menu] [data-coding-action='pi.coding.${action}']`;
@@ -739,19 +736,11 @@ describe("the rail's row menu", { skip: BROWSER_SKIP }, () => {
 			const focused = (selector: string) => browser.evaluate(`document.activeElement?.matches("${selector}")`);
 			await browser.wait(shows(`[data-coding-session='${w.deployFix}'] [data-composer]`));
 			await act("pin");
-			await browser.wait(seen(inPinned));
+			await browser.wait(seen(pinnedItem));
+			assert.equal(await focused(inLevel), true, "Pin keeps focus on the session in its level");
 			await act("unpin");
-			await browser.wait(seen(inLevel));
-			assert.equal(await focused(inLevel), true, "Unpin focuses the session back in its level");
-			await act("pin");
-			await browser.wait(seen(inPinned));
-			await browser.click(fold);
-			await browser.wait(shows(`${fold}[aria-expanded=false]`));
-			await act("unpin");
-			await browser.wait(none(inPinned));
-			assert.equal(await focused(`[data-coding-row='${w.p3}']`), true, "Unpin focuses the folded project");
-			assert.equal(await browser.evaluate(none(inLevel)), true, "Unpin leaves the project folded");
-			await browser.click(fold);
+			await browser.wait(none(pinnedItem));
+			assert.equal(await focused(inLevel), true, "Unpin keeps focus on the session in its level");
 			await act("archive");
 			await browser.wait(none(inLevel));
 			// The shown session archived: its place's start composer, never the next session.

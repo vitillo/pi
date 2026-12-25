@@ -1,5 +1,5 @@
 // The coding plugin's web facet (target §5, §20): the project kind's look and the coding app, a global app, with its
-// rail's own sections (Search, Pinned, Places). Pi opens with the app from the plugin's starter pass.
+// rail's own sections (Search, Places). Pi opens with the app from the plugin's starter pass.
 
 import { defineFacet, Pi, Translations } from "@earendil-works/pi-roam/v1";
 import { DocumentKind } from "@earendil-works/pi-roam/v1/markdown-documents";
@@ -44,7 +44,6 @@ import { ProjectScreen } from "./project-screen.tsx";
 import { RailFootViewImpl } from "./rail-foot-view.tsx";
 import { inboxCommand } from "./rail-inbox.tsx";
 import { railKeys } from "./rail-keys.ts";
-import { PinnedSection } from "./rail-pinned.tsx";
 import { RailRowViewImpl } from "./rail-row-view.tsx";
 import { SearchSection } from "./rail-search.tsx";
 import { PlacesSection } from "./rail-sections.tsx";
@@ -80,7 +79,6 @@ export default defineFacet((host, self) => {
 	});
 	self.contribute(CodingRailSections, [
 		{ slot: "header", part: codingPlugin.id("search"), order: 2, component: SearchSection },
-		{ slot: "body", part: codingPlugin.id("pinned-section"), order: 10, component: PinnedSection },
 		{ slot: "body", part: codingPlugin.id("places"), order: 50, component: PlacesSection },
 	]);
 	self.contribute(CodingRailRows, [

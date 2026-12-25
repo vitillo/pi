@@ -1,6 +1,8 @@
 // Pure session ordering and manual reorder planning for the coding rail:
-// - Unordered present sessions have rank `0` (the mark's fallback) and sort first, newest activity (`touchedAt`) first,
-//   so newly started or newly pinned sessions always appear on top.
+// - Within each container (Global, project, or nested place), pinned sessions always sort above unpinned sessions.
+// - Within each group (pinned with `PinnedOrder`, unpinned with `SessionOrder`), unordered present sessions have rank
+//   `0` (the mark's fallback) and sort first, newest activity (`touchedAt`) first, so newly started or newly pinned
+//   sessions land on top of their group.
 // - Manually ordered present sessions have strictly positive ranks (`> 0`) and sort ascending, so background activity
 //   never reshuffles them.
 // - Inert sessions always sort last.
@@ -9,7 +11,7 @@
 
 import type { ChildRow, WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
-import { PinnedOrder, SessionOrder } from "./pins.ts";
+import { Pinned, PinnedOrder, SessionOrder } from "./pins.ts";
 
 /** Spacing between consecutive rebalanced ranks. */
 export const ORDER_STEP = 1_000;
@@ -39,29 +41,33 @@ export function compareSessionOrder(aOrder: number, aTouchedAt: number, bOrder: 
 }
 
 /**
- * The sessions among `children`, sorted by manual order (`SessionOrder`, `0` unordered on top) then newest activity
- * first, with inert sessions always last.
+ * The sessions among `children`: pinned present sessions first (`PinnedOrder asc, touchedAt desc`), then unpinned
+ * present sessions (`SessionOrder asc, touchedAt desc`), with inert sessions always last.
  */
 export function sortSessions(children: readonly ChildRow[]): ChildRow[] {
 	return children.filter((child) => child.kind === SessionWorkspace.name).sort(compareChildSessions);
 }
 
-/** Comparator for session `ChildRow`s: present sessions by `(SessionOrder asc, touchedAt desc)`, inert last. */
+/** Comparator for session `ChildRow`s: pinned present first, then unpinned present, inert last. */
 function compareChildSessions(a: ChildRow, b: ChildRow): number {
 	if (a.presence.kind !== "present" && b.presence.kind !== "present") return 0;
 	if (a.presence.kind !== "present") return 1;
 	if (b.presence.kind !== "present") return -1;
+	const aPinned = a.presence.marks[Pinned.name] === true;
+	const bPinned = b.presence.marks[Pinned.name] === true;
+	if (aPinned !== bPinned) return aPinned ? -1 : 1;
+	const markName = aPinned ? PinnedOrder.name : SessionOrder.name;
 	return compareSessionOrder(
-		orderOf(a.presence.marks, SessionOrder.name),
+		orderOf(a.presence.marks, markName),
 		a.presence.touchedAt,
-		orderOf(b.presence.marks, SessionOrder.name),
+		orderOf(b.presence.marks, markName),
 		b.presence.touchedAt,
 	);
 }
 
 /**
- * Re-sorts already-constructed session rows when `pending` carries optimistic `SessionOrder` overrides for this level.
- * Returns `rows` unchanged by identity when `pending` is empty or touches none of them.
+ * Re-sorts already-constructed session rows when `pending` carries optimistic order overrides (`SessionOrder` or
+ * `PinnedOrder`) for this group. Returns `rows` unchanged by identity when `pending` is empty or touches none of them.
  */
 export function applyPendingOrder<
 	T extends {
@@ -70,36 +76,20 @@ export function applyPendingOrder<
 			| { readonly kind: "inert" }
 			| { readonly kind: "present"; readonly touchedAt: number; readonly marks: Readonly<Record<string, unknown>> };
 	},
->(rows: readonly T[], pending: ReadonlyMap<WorkspaceId, number> | undefined): readonly T[] {
+>(
+	rows: readonly T[],
+	pending: ReadonlyMap<WorkspaceId, number> | undefined,
+	markName: string = SessionOrder.name,
+): readonly T[] {
 	if (pending === undefined || pending.size === 0 || rows.length < 2) return rows;
 	if (!rows.some((row) => pending.has(row.workspace))) return rows;
 	return [...rows].sort((a, b) => {
 		if (a.presence.kind !== "present" && b.presence.kind !== "present") return 0;
 		if (a.presence.kind !== "present") return 1;
 		if (b.presence.kind !== "present") return -1;
-		const aOrder = pending.get(a.workspace) ?? orderOf(a.presence.marks, SessionOrder.name);
-		const bOrder = pending.get(b.workspace) ?? orderOf(b.presence.marks, SessionOrder.name);
+		const aOrder = pending.get(a.workspace) ?? orderOf(a.presence.marks, markName);
+		const bOrder = pending.get(b.workspace) ?? orderOf(b.presence.marks, markName);
 		return compareSessionOrder(aOrder, a.presence.touchedAt, bOrder, b.presence.touchedAt);
-	});
-}
-
-/**
- * Re-sorts Pinned section rows when `pending` carries optimistic `PinnedOrder` overrides.
- * Returns `rows` unchanged by identity when `pending` is empty or touches none of them.
- */
-export function applyPendingPinnedOrder<
-	T extends {
-		readonly row: WorkspaceId;
-		readonly touchedAt: number;
-		readonly marks: Readonly<Record<string, unknown>>;
-	},
->(rows: readonly T[], pending: ReadonlyMap<WorkspaceId, number> | undefined): readonly T[] {
-	if (pending === undefined || pending.size === 0 || rows.length < 2) return rows;
-	if (!rows.some((row) => pending.has(row.row))) return rows;
-	return [...rows].sort((a, b) => {
-		const aOrder = pending.get(a.row) ?? orderOf(a.marks, PinnedOrder.name);
-		const bOrder = pending.get(b.row) ?? orderOf(b.marks, PinnedOrder.name);
-		return compareSessionOrder(aOrder, a.touchedAt, bOrder, b.touchedAt);
 	});
 }
 

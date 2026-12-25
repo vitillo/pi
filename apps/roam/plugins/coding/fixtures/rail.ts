@@ -37,7 +37,7 @@ import type { ComponentType } from "react";
 import type { CodingRailRow, CodingRailSection, RailAction, RailRow } from "../contract.web.ts";
 import { messages } from "../messages.ts";
 import { Pinned } from "../pins.ts";
-import type { PinnedRow, PinSource } from "../rail-data.tsx";
+import type { PinSource } from "../rail-data.tsx";
 import {
 	type HeldLevel,
 	type LevelAnswer,
@@ -411,7 +411,6 @@ export const FIXTURE_GROUPING: KindGrouping = kindGrouping({
 
 /** The coding plugin's own sections, as its web facet contributes them (their components stand-ins). */
 export const BUILT_IN_SECTIONS: readonly CodingRailSection[] = [
-	{ slot: "body", part: "pi.coding.pinned-section", order: 10, component: Stub },
 	{ slot: "body", part: "pi.coding.places", order: 50, component: Stub },
 ];
 
@@ -615,9 +614,8 @@ function fixture(state: State): RailFixture {
 		hide: may.hide === undefined ? undefined : { hideThing: record("hide") },
 		share: may.share,
 	});
-	// Derive the Selection and the child's mark together. The session menu reads its own facts and pin call.
+	// Derive the child's mark and session menu pin call together.
 	const levels = new Map<WorkspaceId, FixtureLevel>();
-	const pins: PinnedRow[] = [];
 	const menuPins = new Map<WorkspaceId, ReturnType<PinSource["usePin"]>>();
 	const pin = async (session: WorkspaceId, pinned: boolean) => {
 		calls.push({ act: "pin", arg: { session, pinned } });
@@ -633,11 +631,9 @@ function fixture(state: State): RailFixture {
 						if (kind !== KINDS.session || presence.kind !== "present") return child;
 						const path = [...held.path, workspace];
 						levels.set(workspace, level(workspace, path, { name, kind, makes: [], may: recorded(ALL) }));
-						menuPins.set(workspace, { kind: "ready", value: { path, pin } });
+						menuPins.set(workspace, { kind: "ready", value: { pin } });
 						if (!pinnedIds.includes(workspace)) return child;
 						const marks = { [Pinned.name]: true };
-						const { touchedAt, attention, summary } = presence;
-						pins.push({ row: workspace, name, kind, parent, touchedAt, attention, summary, marks });
 						return { ...child, presence: { ...presence, marks } };
 					});
 		levels.set(parent, { ...held, may: recorded(held.may), children });
@@ -665,14 +661,7 @@ function fixture(state: State): RailFixture {
 			answer.kind === "ready" ? { kind: "ready", value: answer.value.name } : answer,
 		]),
 	);
-	const pinned = {
-		kind: "ready",
-		rows: pins.sort((a, b) => b.touchedAt - a.touchedAt),
-		moreAfter: false,
-		more: async () => null,
-	} as const;
 	const source: LevelSource & PinSource = {
-		usePinned: () => pinned,
 		usePin: (row) => (row ? (menuPins.get(row.workspace) ?? ON_ITS_WAY) : ON_ITS_WAY),
 		useLevel: answerOf,
 		useRowLevel: answerOf,

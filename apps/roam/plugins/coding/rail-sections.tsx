@@ -1,10 +1,11 @@
 // The coding plugin's own rail section, Places (target §20, "The rail"): a contribution to `CodingRailSections` like
 // any plugin's. Rows draw through `RailRowView`, so a replaced row look applies here too. The tree is plain recursion:
 // each open level is a component holding what it draws, so a fold unmounts it and lets go of it; what opens below a row
-// is nested one step (`Nested`: its rows indent by their own padding, so their fills span the rail's width). A level
-// leaves out the reader's pinned sessions while the Pinned section shows them (`rail-pinned.tsx`). A level's things
+// is nested one step (`Nested`: its rows indent by their own padding, so their fills span the rail's width). Pinned
+// sessions stay inside their own container (Global, project, or nested place) at the top of that level's sessions,
+// above its unpinned sessions. A level's things
 // (things on) follow its places at its rows' indent (Pi's under its label, "Global"); an open place with nothing to
-// show says so there (where its sessions all show in Pinned: how many). Every fold that is no place's (the root's
+// show says so there. Every fold that is no place's (the root's
 // Archive, a group of things, the inherited and the disabled things) is one `FoldLine`, which toggles; every fold is
 // kept per person on this device (`rail-folds.ts`). `FoldLine` uses Elanor's Button on the rail's grid. The
 // `SideNavigation` collapsible puts all it holds in one clamped label (no lead column for the icon, no
@@ -16,13 +17,7 @@
 // a pick in the menu's Restore session… does; where its place gives no Move, it is plain text.
 
 import { Button, IconButton, SideNavigation, Text } from "@earendil-works/elanor-react";
-import {
-	type ArchivedRow,
-	type ChildRow,
-	type Context,
-	thingsMessages,
-	type WorkspaceId,
-} from "@earendil-works/pi-roam/v1";
+import { type ArchivedRow, type Context, thingsMessages, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import {
 	ArchiveIcon,
@@ -56,26 +51,28 @@ import {
 } from "react";
 import { type RailRow, RailRowView } from "./contract.web.ts";
 import { messages } from "./messages.ts";
-import { SessionOrder } from "./pins.ts";
+import { PinnedOrder, SessionOrder } from "./pins.ts";
 import styles from "./rail.module.css";
-import { APP_SCREEN, useRailPins } from "./rail-data.tsx";
+import { APP_SCREEN } from "./rail-data.tsx";
 import { type RailFold, useRailFold } from "./rail-folds.ts";
 import { LineEnd, MenuActions, useMenuState } from "./rail-menu.tsx";
-import type {
-	HeldLevel,
-	LevelAnswer,
-	LevelModel,
-	LevelThings,
-	Opening,
-	RailDialog,
-	RailModel,
-	RowMenu,
-	ThingGroup,
-	ThingRow,
+import {
+	type HeldLevel,
+	isPinned,
+	type LevelAnswer,
+	type LevelModel,
+	type LevelThings,
+	type Opening,
+	type RailDialog,
+	type RailModel,
+	type RowMenu,
+	type ThingGroup,
+	type ThingRow,
 } from "./rail-model.ts";
 import { applyPendingOrder, type OrderEntry, orderOf } from "./rail-order.ts";
 import {
 	levelScope,
+	pinnedLevelScope,
 	type ReorderScope,
 	SessionMoveProvider,
 	usePendingOrder,
@@ -175,12 +172,11 @@ function ArchiveNote({ text }: { readonly text: string }) {
 }
 
 /** An open place with no rows says why, where its rows would start. */
-function EmptyNote({ inPinned }: { readonly inPinned: number }) {
+function EmptyNote() {
 	const { t } = useMessages(messages);
-	const marker = inPinned > 0 ? { "data-coding-pinned-note": "" } : { "data-coding-empty-note": "" };
 	return (
-		<Text className={styles.quiet} {...marker}>
-			{inPinned > 0 ? t("inPinned", inPinned) : t("nothingHere")}
+		<Text className={styles.quiet} data-coding-empty-note="">
+			{t("nothingHere")}
 		</Text>
 	);
 }
@@ -383,135 +379,165 @@ function LevelOf({
 	return (
 		<>
 			{notice}
-			<TreeLevel level={level} model={model}>
+			<LevelView level={level} model={model}>
 				{children}
-			</TreeLevel>
+			</LevelView>
 		</>
 	);
 }
 
+type WorkspaceRailRow = Extract<RailRow, { readonly kind: "workspace" }>;
+
 /**
- * The tree holds the full list too, so it sees a pinned session's facts. Keep the visible children by identity:
- * a change to a row the level doesn't show must not draw it or sort its rows again.
+ * The rows of a held level (see the file's head): a present level's content first (unless the rail shows no things),
+ * its pinned sessions (ordered by `PinnedOrder`), its unpinned sessions (ordered by `SessionOrder`), its places,
+ * `children` (Archive at the root), then a present level's foot (`LevelFoot`, or its empty note alone with no things
+ * shown). One tree whether the level is present or not, so a level turning inert keeps its rows mounted. Rendered
+ * again only for its own level's change.
  */
-function TreeLevel({
-	level,
+const LevelView = memo(function LevelView({
+	level: held,
 	model,
-	children: after,
+	children,
 }: {
 	readonly level: HeldLevel;
 	readonly model: RailModel;
 	readonly children?: ReactNode;
 }) {
-	const pins = useRailPins();
-	const { children: all, path, present } = level;
-	const visible = useMemo(
-		() => (pins?.size ? all?.filter((row) => row.kind !== SessionWorkspace.name || !pins.has(row.workspace)) : all),
-		[all, pins],
-	);
-	const [kept, setKept] = useState<readonly ChildRow[] | undefined>(visible);
-	const same =
-		visible === kept ||
-		(visible !== undefined && kept?.length === visible.length && visible.every((child, i) => child === kept[i]));
-	if (!same) setKept(visible);
-	const children = same ? kept : visible;
-	const held = useMemo(() => ({ path, present, children }), [path, present, children]);
-	const inPinned = (all?.length ?? 0) - (children?.length ?? 0);
-	return (
-		<LevelView held={held} inPinned={inPinned} model={model}>
-			{after}
-		</LevelView>
-	);
-}
-
-/**
- * The rows of a held level (see the file's head): a present level's content first (unless the rail shows no things),
- * its sessions, its places, `children` (Archive at the root), then a present level's foot (`LevelFoot`, or its empty
- * note alone with no things shown). One tree whether the level is present or not, so a level turning inert keeps its
- * rows mounted. Rendered again only for its own level's change.
- */
-const LevelView = memo(function LevelView({
-	held,
-	inPinned,
-	model,
-	children,
-}: {
-	readonly held: HeldLevel;
-	readonly inPinned: number;
-	readonly model: RailModel;
-	readonly children?: ReactNode;
-}) {
 	const level = model.level(held);
-	const scope = levelScope(level.workspace);
+	const pinnedScope = pinnedLevelScope(level.workspace);
+	const unpinnedScope = levelScope(level.workspace);
 	const store = useReorderStore();
-	const pending = usePendingOrder(scope);
-	const sessions = useMemo(
-		() => applyPendingOrder(level.sessions as readonly Extract<RailRow, { readonly kind: "workspace" }>[], pending),
-		[level.sessions, pending],
+	const pendingPinned = usePendingOrder(pinnedScope);
+	const pendingUnpinned = usePendingOrder(unpinnedScope);
+	const { pinnedRows, unpinnedRows, inertRows } = useMemo(() => {
+		const pinnedRows: WorkspaceRailRow[] = [];
+		const unpinnedRows: WorkspaceRailRow[] = [];
+		const inertRows: WorkspaceRailRow[] = [];
+		for (const row of level.sessions) {
+			if (row.kind !== "workspace") continue;
+			if (row.presence.kind !== "present") inertRows.push(row);
+			else if (isPinned(row)) pinnedRows.push(row);
+			else unpinnedRows.push(row);
+		}
+		return { pinnedRows, unpinnedRows, inertRows };
+	}, [level.sessions]);
+	const pinnedSessions = useMemo(
+		() => applyPendingOrder(pinnedRows, pendingPinned, PinnedOrder.name),
+		[pinnedRows, pendingPinned],
 	);
-	const liveEntries = useMemo<readonly OrderEntry[]>(
+	const unpinnedSessions = useMemo(
+		() => applyPendingOrder(unpinnedRows, pendingUnpinned, SessionOrder.name),
+		[unpinnedRows, pendingUnpinned],
+	);
+	const livePinnedEntries = useMemo<readonly OrderEntry[]>(
 		() =>
-			level.sessions.flatMap((row) =>
-				row.kind === "workspace" && row.presence.kind === "present"
-					? [{ id: row.workspace, order: orderOf(row.presence.marks, SessionOrder.name) }]
-					: [],
-			),
-		[level.sessions],
+			pinnedRows.map((row) => ({
+				id: row.workspace,
+				order: row.presence.kind === "present" ? orderOf(row.presence.marks, PinnedOrder.name) : 0,
+			})),
+		[pinnedRows],
 	);
-	useReconcileOrder(scope, liveEntries);
-	const orderEntries = useMemo<readonly OrderEntry[]>(
+	const liveUnpinnedEntries = useMemo<readonly OrderEntry[]>(
 		() =>
-			sessions.flatMap((row) =>
-				row.presence.kind === "present"
-					? [
-							{
-								id: row.workspace,
-								order: pending?.get(row.workspace) ?? orderOf(row.presence.marks, SessionOrder.name),
-							},
-						]
-					: [],
-			),
-		[sessions, pending],
+			unpinnedRows.map((row) => ({
+				id: row.workspace,
+				order: row.presence.kind === "present" ? orderOf(row.presence.marks, SessionOrder.name) : 0,
+			})),
+		[unpinnedRows],
 	);
-	const entriesRef = useRef<readonly OrderEntry[]>(orderEntries);
-	entriesRef.current = orderEntries;
-	const presentCount = orderEntries.length;
-	const canReorder = presentCount > 1;
+	useReconcileOrder(pinnedScope, livePinnedEntries);
+	useReconcileOrder(unpinnedScope, liveUnpinnedEntries);
+	const pinnedEntries = useMemo<readonly OrderEntry[]>(
+		() =>
+			pinnedSessions.map((row) => ({
+				id: row.workspace,
+				order:
+					pendingPinned?.get(row.workspace) ??
+					(row.presence.kind === "present" ? orderOf(row.presence.marks, PinnedOrder.name) : 0),
+			})),
+		[pinnedSessions, pendingPinned],
+	);
+	const unpinnedEntries = useMemo<readonly OrderEntry[]>(
+		() =>
+			unpinnedSessions.map((row) => ({
+				id: row.workspace,
+				order:
+					pendingUnpinned?.get(row.workspace) ??
+					(row.presence.kind === "present" ? orderOf(row.presence.marks, SessionOrder.name) : 0),
+			})),
+		[unpinnedSessions, pendingUnpinned],
+	);
+	const pinnedEntriesRef = useRef<readonly OrderEntry[]>(pinnedEntries);
+	pinnedEntriesRef.current = pinnedEntries;
+	const unpinnedEntriesRef = useRef<readonly OrderEntry[]>(unpinnedEntries);
+	unpinnedEntriesRef.current = unpinnedEntries;
+	const canReorderPinned = pinnedEntries.length > 1;
+	const canReorderUnpinned = unpinnedEntries.length > 1;
+	// Keep all sessions in one keyed array so Pin/Unpin moves the row in place instead of unmounting and remounting it.
+	const sessionItems = [
+		...pinnedSessions.map((row, idx) => ({
+			row,
+			pinned: true,
+			scope: pinnedScope,
+			entriesRef: pinnedEntriesRef,
+			canReorder: canReorderPinned,
+			canMoveUp: canReorderPinned && idx > 0,
+			canMoveDown: canReorderPinned && idx < pinnedSessions.length - 1,
+		})),
+		...unpinnedSessions.map((row, idx) => ({
+			row,
+			pinned: false,
+			scope: unpinnedScope,
+			entriesRef: unpinnedEntriesRef,
+			canReorder: canReorderUnpinned,
+			canMoveUp: canReorderUnpinned && idx > 0,
+			canMoveDown: canReorderUnpinned && idx < unpinnedSessions.length - 1,
+		})),
+		...inertRows.map((row) => ({
+			row,
+			pinned: false,
+			scope: unpinnedScope,
+			entriesRef: unpinnedEntriesRef,
+			canReorder: false,
+			canMoveUp: false,
+			canMoveDown: false,
+		})),
+	];
 	const things = held.present && model.thingsShown !== "none";
-	let presentIndex = 0;
 	return (
 		<SideNavigation.Root className={styles.level} data-coding-level={level.workspace}>
 			<SideNavigation.List
 				onDragLeave={(event) => {
-					if (!event.currentTarget.contains(event.relatedTarget as Node | null)) store?.leaveScope(scope);
+					if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+						store?.leaveScope(pinnedScope);
+						store?.leaveScope(unpinnedScope);
+					}
 				}}
 			>
 				{things ? <ContentItems held={held} model={model} /> : null}
-				{sessions.map((row) => {
-					const present = row.presence.kind === "present";
-					const idx = present ? presentIndex++ : -1;
-					return (
-						<SessionWorkspaceItem
-							canMoveDown={canReorder && present && idx < presentCount - 1}
-							canMoveUp={canReorder && present && idx > 0}
-							canReorder={canReorder && present}
-							entriesRef={entriesRef}
-							key={rowKey(row)}
-							model={model}
-							row={row}
-							scope={scope}
-						/>
-					);
-				})}
+				{sessionItems.map((item) => (
+					<SessionWorkspaceItem
+						canMoveDown={item.canMoveDown}
+						canMoveUp={item.canMoveUp}
+						canReorder={item.canReorder}
+						entriesRef={item.entriesRef}
+						key={rowKey(item.row)}
+						model={model}
+						pinned={item.pinned}
+						row={item.row}
+						scope={item.scope}
+					/>
+				))}
 				{level.places.map((row) => (
 					<WorkspaceItem key={rowKey(row)} model={model} row={row} />
 				))}
 			</SideNavigation.List>
 			{children}
 			{things ? (
-				<LevelFoot held={held} inPinned={inPinned} level={level} model={model} />
+				<LevelFoot held={held} level={level} model={model} />
 			) : held.present ? (
-				emptyNote(held, level, model, inPinned, 0)
+				emptyNote(held, level, model, 0)
 			) : null}
 		</SideNavigation.Root>
 	);
@@ -540,16 +566,14 @@ function ContentItems({ held, model }: { readonly held: HeldLevel; readonly mode
 function LevelFoot({
 	held,
 	level,
-	inPinned,
 	model,
 }: {
 	readonly held: HeldLevel;
 	readonly level: LevelModel;
-	readonly inPinned: number;
 	readonly model: RailModel;
 }) {
 	const things = useLevelThings(held, model);
-	const none = emptyNote(held, level, model, inPinned, things.kind === "ready" ? things.content.length : 0);
+	const none = emptyNote(held, level, model, things.kind === "ready" ? things.content.length : 0);
 	if (model.thingsShown !== "all") return none;
 	return <LevelThingsGroup level={level.workspace} model={model} none={none} path={held.path} things={things} />;
 }
@@ -558,12 +582,12 @@ function LevelFoot({
  * The note of a present place below the root with nothing to show: no sessions, places or `content` (children not
  * read yet are no answer); else nothing.
  */
-function emptyNote(held: HeldLevel, level: LevelModel, model: RailModel, inPinned: number, content: number): ReactNode {
+function emptyNote(held: HeldLevel, level: LevelModel, model: RailModel, content: number): ReactNode {
 	const empty =
 		held.children !== undefined &&
 		level.workspace !== model.root &&
 		level.sessions.length + level.places.length + content === 0;
-	return empty ? <EmptyNote inPinned={inPinned} /> : null;
+	return empty ? <EmptyNote /> : null;
 }
 
 /**
@@ -615,11 +639,13 @@ function rowKey(row: RailRow): string {
 }
 
 /**
- * A session's item inside a level: supports manual drag-and-drop and menu reordering among its sibling sessions.
+ * A session's item inside a level: supports manual drag-and-drop and menu reordering among its sibling sessions in
+ * the same group (pinned or unpinned).
  */
 const SessionWorkspaceItem = memo(function SessionWorkspaceItem({
 	row,
 	model,
+	pinned,
 	scope,
 	entriesRef,
 	canReorder,
@@ -628,6 +654,7 @@ const SessionWorkspaceItem = memo(function SessionWorkspaceItem({
 }: {
 	readonly row: RailRow & { readonly kind: "workspace" };
 	readonly model: RailModel;
+	readonly pinned: boolean;
 	readonly scope: ReorderScope;
 	readonly entriesRef: RefObject<readonly OrderEntry[]>;
 	readonly canReorder: boolean;
@@ -635,7 +662,7 @@ const SessionWorkspaceItem = memo(function SessionWorkspaceItem({
 	readonly canMoveDown: boolean;
 }) {
 	const dragState = useRowDragState(scope, row.workspace, canReorder);
-	const handlers = useSessionDragHandlers(scope, row.workspace, entriesRef, canReorder, "data-coding-item");
+	const handlers = useSessionDragHandlers(scope, row.workspace, entriesRef, canReorder);
 	const move = useSessionMoveCalls(scope, row.workspace, entriesRef, canMoveUp, canMoveDown);
 	return (
 		<SideNavigation.Item
@@ -644,6 +671,7 @@ const SessionWorkspaceItem = memo(function SessionWorkspaceItem({
 			data-coding-drop={dragState === "before" || dragState === "after" ? dragState : undefined}
 			data-coding-item={row.workspace}
 			data-coding-item-of="session"
+			data-coding-pinned={pinned ? "" : undefined}
 			{...handlers}
 		>
 			<SessionMoveProvider value={move}>

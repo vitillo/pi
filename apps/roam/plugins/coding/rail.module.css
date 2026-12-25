@@ -238,7 +238,16 @@
 /* The line's controls, a link in its end and the link's own parts above its click area: a hit on the fold or ⋯ finds
  * them. Of the status marks only a failed one, whose reason is its tooltip; a click on any other mark opens the row.
  * The access mark too, for its tooltip. */
-.line :is(button:not(.restoreLine), input, [role="button"], .status:has([data-session-mark="failed"]), .end a, .access),
+.line
+:is(
+	button:not(.restoreLine),
+	input,
+	[role="button"],
+	.status:has([data-session-mark="failed"]),
+	.end a,
+	.access,
+	.pinMark
+),
 .line .link > * {
 	position: relative;
 	z-index: 1;
@@ -499,7 +508,7 @@
 	color: color-mix(in oklab, var(--semantic-color-text-secondary) 88%, var(--semantic-color-background-canvas));
 }
 
-.muted .line :is(.lead, .chevron, .more, .touch, .opensIn, .access) {
+.muted .line :is(.lead, .chevron, .more, .touch, .opensIn, .access, .pinMark) {
 	color: var(--rail-icon-muted);
 }
 
@@ -509,7 +518,7 @@
 	color: var(--semantic-color-text-secondary);
 }
 
-.muted .line:is(:focus-within, :has([data-active])) :is(.lead, .chevron, .more, .touch, .opensIn, .access),
+.muted .line:is(:focus-within, :has([data-active])) :is(.lead, .chevron, .more, .touch, .opensIn, .access, .pinMark),
 .muted .foldLine:is(:focus-visible, :active) :is(.lead, .chevron) {
 	color: var(--semantic-color-icon-secondary);
 }
@@ -521,14 +530,13 @@
 		color: var(--semantic-color-text-secondary);
 	}
 
-	.muted .line:hover :is(.lead, .chevron, .more, .touch, .opensIn, .access) {
+	.muted .line:hover :is(.lead, .chevron, .more, .touch, .opensIn, .access, .pinMark) {
 		color: var(--semantic-color-icon-secondary);
 	}
 }
 
 /* Rows follow their label at once. The rail supplies the spacing between groups, not Elanor's group padding. */
-.things,
-.pinned {
+.things {
 	gap: 0;
 	padding-block-end: 0;
 }
@@ -536,11 +544,6 @@
 /* Only Global has a label, after Archive. Unlabelled things below the root follow the other rows flush. */
 .things:has(> .groupLabel) {
 	margin-block-start: var(--rail-group-gap);
-}
-
-/* Pinned and the tree are separate sections. Add only what the section gap doesn't already give them. */
-.pinned {
-	margin-block-end: calc(var(--rail-group-gap) - var(--semantic-dimension-space-gap-small));
 }
 
 /* Keep Elanor's type for Pinned and Global, but the rows' text colour (Elanor's label is the primary text's) and
@@ -689,9 +692,10 @@
 	block-size: 100%;
 }
 
-/* A place's own access (rail-access.tsx): a lock or a people icon, small and muted as "Opens in", at the line's end
- * before its time. */
-.access {
+/* A place's own access (rail-access.tsx) or a pinned session's pin mark: small and muted as "Opens in", at the line's
+ * end before its time. */
+.access,
+.pinMark {
 	display: inline-flex;
 	flex: none;
 	inline-size: var(--semantic-dimension-size-icon-small);
@@ -699,7 +703,8 @@
 	color: var(--semantic-color-icon-secondary);
 }
 
-.access > svg {
+.access > svg,
+.pinMark > svg {
 	inline-size: 100%;
 	block-size: 100%;
 }

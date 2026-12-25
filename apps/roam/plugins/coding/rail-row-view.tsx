@@ -7,9 +7,11 @@
 import { IconButton, SideNavigation, Tooltip } from "@earendil-works/elanor-react";
 import type { MessageData, WorkspaceId } from "@earendil-works/pi-roam/v1";
 import type { MentionPart } from "@earendil-works/pi-roam/v1/mentions";
+import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import {
 	FolderIcon,
 	FolderOpenIcon,
+	KeepIcon,
 	KeyboardArrowDownIcon,
 	useMessages,
 	useMessageText,
@@ -31,7 +33,7 @@ import { messages } from "./messages.ts";
 import styles from "./rail.module.css";
 import { RailAccess } from "./rail-access.tsx";
 import { RowActions } from "./rail-menu.tsx";
-import type { LevelSource, RailMenus, RailModel, RowLook } from "./rail-model.ts";
+import { isPinned, type LevelSource, type RailMenus, type RailModel, type RowLook } from "./rail-model.ts";
 import { useFailure } from "./session-rows.tsx";
 
 /** One rail row over `model` (see the file's head). */
@@ -136,6 +138,7 @@ const RowLine = memo(function RowLine({
 	const opensIn = AppIcon === undefined || appTitle === undefined ? undefined : t("opensIn", text(appTitle));
 	// Where it opens, and a failed row's failure: ⋯ takes its mark's place on a hover, so its link says it too.
 	const description = failure === null ? opensIn : opensIn === undefined ? failure : `${opensIn}. ${failure}`;
+	const pinned = row.kind === "workspace" && row.workspaceKind === SessionWorkspace.name && isPinned(row);
 	return (
 		<RowActions
 			Icon={SheetIcon}
@@ -145,6 +148,7 @@ const RowLine = memo(function RowLine({
 			access={row.kind === "workspace" && row.access !== undefined ? <RailAccess access={row.access} /> : undefined}
 			end={<RowEnd Line={Line} row={row} source={source} />}
 			menus={menus}
+			pinMark={pinned ? <PinnedMark /> : undefined}
 			row={row}
 			status={Mark === undefined ? undefined : <Mark row={row} />}
 		>
@@ -336,6 +340,26 @@ function RowIcon({
 }) {
 	if (RowOwn !== undefined) return <RowOwn row={row} />;
 	return KindOwn === undefined ? null : <KindOwn />;
+}
+
+/** A pinned session's indicator at the line's end before its time, small and muted like access marks. */
+function PinnedMark() {
+	const { t } = useMessages(messages);
+	const label = t("pinned");
+	return (
+		<Tooltip.Root>
+			<Tooltip.Trigger
+				render={<span aria-label={label} className={styles.pinMark} data-coding-pinned-mark="" role="img" />}
+			>
+				<KeepIcon />
+			</Tooltip.Trigger>
+			<Tooltip.Portal>
+				<Tooltip.Positioner>
+					<Tooltip.Popup>{label}</Tooltip.Popup>
+				</Tooltip.Positioner>
+			</Tooltip.Portal>
+		</Tooltip.Root>
+	);
 }
 
 /** The other app a row opens in ("Opens in <App>"): its icon after the name, its label as its tooltip. */
