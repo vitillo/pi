@@ -992,4 +992,15 @@ describe("the rail's selection", () => {
 		assert.equal(isSelected(session, { kind: "workspace", workspace: RAIL.rateLimit }), false);
 		assert.equal(isSelected(session, undefined), false);
 	});
+
+	it("omits workspace kinds marked hidden in CodingRailRows from level places", () => {
+		const { fixture, model } = stateOf("tree", {
+			rows: new Map([[KINDS.project, { kind: KINDS.project, hidden: true }]]),
+		});
+		const piLevel = levelAt(model, fixture.levels, RAIL.pi);
+		assert.equal(
+			piLevel.places.some((row) => row.kind === "workspace" && row.workspaceKind === KINDS.project),
+			false,
+		);
+	});
 });

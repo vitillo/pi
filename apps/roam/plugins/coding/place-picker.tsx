@@ -21,6 +21,7 @@ import {
 	useKindIcon,
 	useMessages,
 	useNames,
+	useRegistry,
 	useRolePlaces,
 	useWorkspace,
 	type WholeHold,
@@ -37,6 +38,7 @@ import { LocationPage, type LocationPageProps } from "@earendil-works/pi-roam/v1
 import { type ReactNode, useMemo, useState } from "react";
 import styles from "./coding.module.css";
 import { Project } from "./contract.ts";
+import { CodingRailRows } from "./contract.web.ts";
 import { messages } from "./messages.ts";
 
 /** What the trigger reads of the chosen place. */
@@ -254,12 +256,27 @@ const MAKES_SESSION = { makes: SessionWorkspace } as const;
  */
 function usePlaces(root: WorkspaceId): WholeHold<Place> {
 	const held = useRolePlaces(root, MAKES_SESSION);
+	const railRows = useRegistry(CodingRailRows);
 	const names = useNames();
 	const { t } = useMessages(messages);
 	const noProject = t("noProject");
 	return useMemo(() => {
 		if (held.kind !== "ready") return held;
-		const places = held.rows.map((row): Place => {
+		const hiddenWorkspaces = new Set<WorkspaceId>();
+		if (railRows !== undefined) {
+			for (const row of held.rows) {
+				if (railRows.get(row.kind)?.hidden === true) hiddenWorkspaces.add(row.workspace);
+			}
+		}
+		const visibleRows =
+			hiddenWorkspaces.size === 0
+				? held.rows
+				: held.rows.filter(
+						(row) =>
+							!hiddenWorkspaces.has(row.workspace) &&
+							!row.path.some((step) => hiddenWorkspaces.has(step.workspace)),
+					);
+		const places = visibleRows.map((row): Place => {
 			// The path from Pi down to the place, itself last: shown without Pi, where every path starts.
 			const path = row.path
 				.slice(1, -1)
@@ -285,5 +302,5 @@ function usePlaces(root: WorkspaceId): WholeHold<Place> {
 		});
 		const top = (place: Place) => (place.kind === Pi.name ? 0 : 1);
 		return { kind: "ready", rows: places.sort((a, b) => top(a) - top(b) || a.text.localeCompare(b.text)) };
-	}, [held, names, noProject]);
+	}, [held, names, noProject, railRows]);
 }

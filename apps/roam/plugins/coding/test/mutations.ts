@@ -465,7 +465,7 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "4b sessions aren't level places",
 		file: `${C}/rail-model.ts`,
-		find: ".filter((child) => child.kind !== SessionWorkspace.name)",
+		find: ".filter((child) => child.kind !== SessionWorkspace.name && rows.get(child.kind)?.hidden !== true)",
 		replace: ".filter(() => true)",
 		tests: MODEL,
 	},
@@ -479,7 +479,7 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "4b a level's rows are kept while its held level is",
 		file: `${C}/rail-model.ts`,
-		find: "\tif (kept !== undefined) return kept;\n",
+		find: "\tif (kept !== undefined && kept.rows === rows) return kept.level;\n",
 		replace: "",
 		tests: MODEL,
 	},

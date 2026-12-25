@@ -496,7 +496,7 @@ export function railModelOf(inputs: RailInputs): RailModel {
 		showThings: (next) => act.setSwitches({ things: next }),
 		state: inputs.state,
 		source,
-		level: levelModel,
+		level: (held) => levelModel(held, inputs.rows),
 		things: (workspace, path, listed, grouping) => thingsOf(workspace, path, listed, grouping, "place", inputs),
 		sessionThings: (workspace, path, listed, grouping) =>
 			thingsOf(workspace, path, listed, grouping, "session", inputs),
@@ -582,22 +582,27 @@ function partOf(row: RailRow): MentionPart {
 /** Each row's mention, while its level keeps the row's object (see `partOf`). */
 const rowParts = new WeakMap<RailRow, MentionPart>();
 
-/** Each held level's rows, kept while its holder keeps that level's object. */
-const levelModels = new WeakMap<HeldLevel, LevelModel>();
+/** Each held level's rows, kept while its holder keeps that level's object (see `levelModel`). */
+const levelModels = new WeakMap<
+	HeldLevel,
+	{ readonly rows: ReadonlyMap<KindName, CodingRailRow>; readonly level: LevelModel }
+>();
 
 /** One answer per held level, with the same row for each unchanged child so memoized lines stay put. */
-function levelModel(held: HeldLevel): LevelModel {
+function levelModel(held: HeldLevel, rows: ReadonlyMap<KindName, CodingRailRow>): LevelModel {
 	const kept = levelModels.get(held);
-	if (kept !== undefined) return kept;
+	if (kept !== undefined && kept.rows === rows) return kept.level;
 	const children = held.children ?? [];
-	const places = children.filter((child) => child.kind !== SessionWorkspace.name).sort(compareNames);
+	const places = children
+		.filter((child) => child.kind !== SessionWorkspace.name && rows.get(child.kind)?.hidden !== true)
+		.sort(compareNames);
 	const rowOf = (child: ChildRow) => childRowOf(child, held.path);
 	const level = {
 		workspace: held.path.at(-1)!,
 		sessions: sortSessions(children).map(rowOf),
 		places: places.map(rowOf),
 	};
-	levelModels.set(held, level);
+	levelModels.set(held, { rows, level });
 	return level;
 }
 
