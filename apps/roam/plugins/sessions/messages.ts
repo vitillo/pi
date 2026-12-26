@@ -42,8 +42,8 @@ export const messages = sessionsPlugin.messages({
 		workEnded: "This session's work ended: it was archived or removed.",
 		noRecent: "Only a person has recent folders.",
 		// The first-login ask (`first-login.tsx`).
-		noModelYet: "Sign in with ChatGPT, Claude, Copilot or an API key to start a session.",
-		noModelMember: "No model yet. An owner of this Pi signs in to a provider.",
+		noModelYet: "Configure a coding harness or model provider to start a session.",
+		noModelMember: "No model yet. An owner needs to configure a harness or model provider.",
 		signIn: "Sign in",
 		defaultsNote: "New sessions inherit these defaults. Existing sessions keep their settings.",
 		folderRow: "Folder",

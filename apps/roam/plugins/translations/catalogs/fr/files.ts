@@ -91,8 +91,8 @@ export const catalog = {
 		linkNotThere: (path: string) => `${path} n’existe pas à cet endroit.`,
 		linkPartial: "Le dossier est volumineux : la recherche a pu manquer certains fichiers.",
 		uploadPlace: "Import",
-		unavailable: "Pi ne peut pas lire ceci",
-		notRead: "Pi n’a pas pu lire ceci",
+		unavailable: "L’agent ne peut pas lire ceci",
+		notRead: "L’agent n’a pas pu lire ceci",
 		mentionFolder: "Mentionner ce dossier",
 	} satisfies Partial<MessagesOf<typeof messages>>,
 } satisfies Translation;

@@ -90,8 +90,8 @@ export const catalog = {
 		linkNotThere: (path: string) => `${path}이(가) 그 위치에 없습니다.`,
 		linkPartial: "폴더가 커서 검색에서 일부를 놓쳤을 수 있습니다.",
 		uploadPlace: "업로드",
-		unavailable: "Pi가 읽을 수 없음",
-		notRead: "Pi가 읽지 못함",
+		unavailable: "에이전트가 읽을 수 없음",
+		notRead: "에이전트가 읽지 못함",
 		mentionFolder: "이 폴더 멘션",
 	} satisfies Partial<MessagesOf<typeof messages>>,
 } satisfies Translation;

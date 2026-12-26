@@ -37,8 +37,9 @@ export const catalog = {
 		scratchNoMachine: "Cette machine n’est pas ici, aucun dossier temporaire ne peut donc y être créé.",
 		workEnded: "Le travail de cette session est terminé : elle a été archivée ou supprimée.",
 		noRecent: "Seule une personne a des dossiers récents.",
-		noModelYet: "Connectez-vous avec ChatGPT, Claude, Copilot ou une clé d’API pour démarrer une session.",
-		noModelMember: "Aucun modèle pour l’instant. Un propriétaire de ce Pi doit se connecter à un fournisseur.",
+		noModelYet: "Configurez un agent de code ou un fournisseur de modèles pour démarrer une session.",
+		noModelMember:
+			"Aucun modèle pour l’instant. Un propriétaire doit configurer un agent ou un fournisseur de modèles.",
 		signIn: "Se connecter",
 		defaultsNote:
 			"Les nouvelles sessions héritent de ces valeurs par défaut. Les sessions existantes gardent leurs paramètres.",

@@ -91,8 +91,8 @@ export const catalog = {
 		linkNotThere: (path: string) => `${path}はありません。`,
 		linkPartial: "フォルダーが大きいため、検索で見つからなかったファイルがある可能性があります。",
 		uploadPlace: "アップロード",
-		unavailable: "Piはこれを読み取れません",
-		notRead: "Piはこれを読み取れませんでした",
+		unavailable: "エージェントはこれを読み取れません",
+		notRead: "エージェントはこれを読み取れませんでした",
 		mentionFolder: "このフォルダーをメンション",
 	} satisfies Partial<MessagesOf<typeof messages>>,
 } satisfies Translation;

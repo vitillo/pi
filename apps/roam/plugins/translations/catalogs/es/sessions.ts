@@ -37,8 +37,8 @@ export const catalog = {
 		scratchNoMachine: "Ese equipo no está aquí, así que no se puede crear una carpeta temporal en él.",
 		workEnded: "El trabajo de esta sesión terminó: se archivó o se eliminó.",
 		noRecent: "Solo las personas tienen carpetas recientes.",
-		noModelYet: "Inicia sesión con ChatGPT, Claude, Copilot o una clave de API para empezar una sesión.",
-		noModelMember: "Aún no hay ningún modelo. Un propietario de este Pi debe iniciar sesión en un proveedor.",
+		noModelYet: "Configura un agente de programación o un proveedor de modelos para empezar una sesión.",
+		noModelMember: "Aún no hay ningún modelo. Un propietario debe configurar un agente o un proveedor de modelos.",
 		signIn: "Iniciar sesión",
 		defaultsNote:
 			"Las sesiones nuevas heredan estos valores predeterminados. Las sesiones existentes conservan sus ajustes.",

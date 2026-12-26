@@ -219,8 +219,8 @@ describe("a person's or an agent's chip in the composer", { skip: BROWSER_SKIP }
 			it("shows its whole label, short or long, with no gap after it, and still does once sent", async () => {
 				const browser = w.world.page.browser;
 				await w.show();
-				await browser.type("[data-message]", "@p");
-				await pick(w.world, "pi");
+				await browser.type("[data-message]", "@ag");
+				await pick(w.world, "agent");
 				await browser.call("Input.insertText", { text: "@Mits" });
 				await pick(w.world, LONG);
 				await browser.wait(
@@ -229,7 +229,7 @@ describe("a person's or an agent's chip in the composer", { skip: BROWSER_SKIP }
 				const chips = await composerChips(w);
 				assert.deepEqual(
 					chips.map(({ label }) => label),
-					["@pi", `@${LONG}`],
+					["@agent", `@${LONG}`],
 				);
 				for (const { label, whole, gap } of chips) {
 					assert.ok(whole, `${label} shows whole in the composer`);

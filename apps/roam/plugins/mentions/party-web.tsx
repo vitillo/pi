@@ -16,7 +16,7 @@ import { rankLabel, topItems } from "./rank.ts";
  * How the session's agent is mentioned in the text the model reads. The agent party has no name, and the handle is the
  * same in every language, so it is not a catalog text.
  */
-const AGENT_HANDLE = "pi";
+const AGENT_HANDLE = "agent";
 
 /** Registers people and agents on the page: the suggestions' first group. */
 export function partyPage(self: FacetSelf): void {
@@ -87,10 +87,16 @@ function People({ query, where, report }: SourceProps<PartySubject>) {
 /** A person's or an agent's chip: `@name`, its tooltip (the list's one) the name and which it is. */
 function PartyChip({ subject, label, WithTooltip }: ChipProps<PartySubject>) {
 	const { t } = useMessages(messages);
+	const tooltip =
+		subject.kind === "agent"
+			? label.toLowerCase() === t("partyAgent").toLowerCase()
+				? t("partyAgent")
+				: t("mentionedAgent", label)
+			: t("mentionedPerson", label);
 	return (
 		<WithTooltip
 			render={<Mention data-chip-kind="mention" data-mention-type={PartyMention.name} />}
-			tooltip={subject.kind === "agent" ? t("mentionedAgent", label) : t("mentionedPerson", label)}
+			tooltip={tooltip}
 		>
 			{`@${label}`}
 		</WithTooltip>
