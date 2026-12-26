@@ -6,7 +6,8 @@
 // new version is written. A mentioned widget expands to its newest version's HTML. `frames` lists no frame of a widget
 // nobody has open and `run` runs nothing in a frame that isn't. `state` reads a widget's state (`{}` at 0 until
 // changed) and `change-state` changes it by Delta's ops, answering the revision that holds them; a change that doesn't
-// apply, a whole replacement and a widget the agents can't read are refused with what went wrong.
+// apply, a whole replacement and a widget the agents can't read are refused with what went wrong. `comments` lists a
+// widget's open comments, `comment`, `reply` and `resolve` act on them.
 
 import assert from "node:assert/strict";
 import { after, before, describe, it } from "node:test";
@@ -376,5 +377,26 @@ describe("a widget's mention", () => {
 		);
 		const texts = (mention as ExpandedMention).content.map((block) => (block.type === "text" ? block.text : ""));
 		assert.equal(texts[1], "Version 1:\n<h1>Q3</h1>\n<p>numbers</p>");
+	});
+});
+
+describe("the comments on a widget", () => {
+	it("are listed, answered, resolved and started by the agents' tools", async () => {
+		const result = (await script(`
+			const { widget } = await tools.pi__html_widgets__widget__make({ name: "Plan", html: "<p>Ship first</p>" });
+			const { comment } = await tools.pi__html_widgets__widget__comment({ widget, quote: "Ship first", body: "Risky" });
+			const reply = await tools.pi__html_widgets__widget__reply({ widget, comment, body: "Fixed" });
+			const open = (await tools.pi__html_widgets__widget__comments({ widget })).comments;
+			await tools.pi__html_widgets__widget__resolve({ widget, comment });
+			const left = (await tools.pi__html_widgets__widget__comments({ widget })).comments;
+			const all = (await tools.pi__html_widgets__widget__comments({ widget, all: true })).comments;
+			return { comment, reply: reply.comment, open, left, states: all.map((one) => one.state) };
+		`)) as { comment: string; reply: string; open: unknown; left: unknown; states: unknown };
+		const both = { quote: "Ship first", version: 1, author: "agent", state: "open" };
+		assert.deepEqual(result.open, [
+			{ ...both, comment: result.comment, body: "Risky" },
+			{ ...both, comment: result.reply, thread: result.comment, body: "Fixed" },
+		]);
+		assert.deepEqual([result.left, result.states], [[], ["resolved", "resolved"]]);
 	});
 });

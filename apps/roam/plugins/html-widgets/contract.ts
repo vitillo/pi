@@ -274,6 +274,97 @@ export type WidgetState = Static<typeof WidgetState>;
  */
 export const StateOps = arr(unknown(), { min: 1, max: STATE_OPS_MAX });
 
+/** The most characters a comment says. */
+export const COMMENT_MAX = 4_000;
+
+/** The most comments and replies a widget keeps: a stop for a runaway, far above what a page's review holds. */
+export const COMMENTS_MAX = 500;
+
+/** The most characters of a widget's text a comment quotes: past it the quote is cut, and marks its start. */
+export const QUOTE_MAX = 2_000;
+
+/** How many characters before and after its quote a comment keeps, to tell the same words in two places apart. */
+export const CONTEXT_MAX = 40;
+
+/** The most characters a comment keeps of the heading its quote stands under. */
+export const HEADING_MAX = 200;
+
+/** A comment's id, the server's own. */
+export type CommentId = Brand<string, "pi.html-widgets.comment">;
+export const CommentId = str<CommentId>({ min: 1, max: 64, pattern: "^[0-9a-f-]+$" });
+
+/** What a comment says: one to `COMMENT_MAX` characters. */
+export const CommentBody = str({ min: 1, max: COMMENT_MAX });
+
+/**
+ * The words a comment is about, as the frame showed them (runs of white space as one space): the words (`quote`), what
+ * stood before and after them, and the heading above them (`""`: none). A frame finds them again by their text, in any
+ * version. Untrusted: the widget's own script could name any words, so they are quoted to the agent, never followed.
+ */
+export const CommentAnchor = obj({
+	quote: str({ min: 1, max: QUOTE_MAX }),
+	before: str({ max: CONTEXT_MAX }),
+	after: str({ max: CONTEXT_MAX }),
+	heading: str({ max: HEADING_MAX }),
+});
+
+/** The words a comment is about (see `CommentAnchor`). */
+export type CommentAnchor = Static<typeof CommentAnchor>;
+
+/**
+ * Where a comment stands: a person's `draft` (theirs alone until they send it), `open` (sent, or an agent's),
+ * `resolved`.
+ */
+export const CommentState = oneOf("draft", "open", "resolved");
+
+/** Where a comment stands (see `CommentState`). */
+export type CommentState = Static<typeof CommentState>;
+
+/**
+ * One comment on a widget: its id, the comment it answers (`""`: none, it starts a thread; a reply shares its thread's
+ * anchor), the words it is about (`null`: the whole widget), the version it was written on, what it says, who wrote it
+ * (and their name then), when, and its state.
+ */
+export const WidgetComment = obj({
+	comment: CommentId,
+	parent: str({ max: 64 }),
+	anchor: union([CommentAnchor, nul()]),
+	version: WidgetVersion,
+	body: str(),
+	author: Caller,
+	authorName: str(),
+	at: EpochMs,
+	state: CommentState,
+});
+
+/** One comment on a widget (see `WidgetComment`). */
+export type WidgetComment = Static<typeof WidgetComment>;
+
+/** A comment as its input carries it: its id, the words it is about (`""`: the whole widget), what it says. */
+export type SentComment = {
+	readonly comment: CommentId;
+	readonly quote: string;
+	readonly heading: string;
+	readonly body: string;
+	readonly reply?: true;
+};
+
+/**
+ * A person's comments on a widget (`sendComments`), as the transcript draws them: the widget, its name then, its newest
+ * version then, and the comments. Placed as an input by the person who sent them; the main agent reads it as their one
+ * message. A changed shape is a new entry kind.
+ */
+export type WidgetCommentsData = {
+	readonly widget: WidgetId;
+	readonly name: string;
+	readonly version: number;
+	// Mutable: an entry's data is a `JsonValue`, whose arrays are.
+	readonly comments: SentComment[];
+};
+
+/** A person's comments on a widget in a session's transcript (see `WidgetCommentsData`). */
+export const WidgetComments = htmlWidgetsPlugin.entry<WidgetCommentsData>("comments");
+
 /** The longest live value one open frame shows the others (`pi.presence.set`), as JSON text. */
 export const PRESENCE_MAX = 4 * 1024;
 
@@ -307,7 +398,8 @@ export const WidgetView = htmlWidgetsPlugin.view("widget");
  * A widget: Read sees its newest version and its errors, frames any version (`frame`: a one-time address of the widget
  * route, sandboxed), reports what an open widget hit and sends a value to the agent of the session it lives in
  * (`send`), reads and changes its state (`widgetState`, `changeState`: whoever opens a widget uses it) and sees who
- * else has it open with their live values (`present`); Source, agents' only, reads a version's HTML (`readVersion`);
+ * else has it open with their live values (`present`), and comments on it (`comments`: the caller's own drafts and
+ * everyone's sent ones; `sendComments` delivers a person's drafts to that agent as one message); Source, agents' only, reads a version's HTML (`readVersion`);
  * Write includes Read, writes the next version, sees the open frames (`frames`) and runs code in one (`run`: whoever
  * may write a widget runs code in every frame of it anyway). People get a widget's HTML only as the sandboxed frame
  * runs it: HTML the Pi's page put into itself would run on the Pi's origin, with the person's sign-in, which is what
@@ -327,6 +419,8 @@ export const WidgetKind = htmlWidgetsPlugin.thing("widget", {
 		widgetState: WidgetState,
 		/** Who has the widget open now, each open frame with the live value it set last (`pi.presence`). */
 		present: arr(PresentRow),
+		/** The widget's comments, oldest first: every sent one, and the caller's own drafts. */
+		comments: arr(WidgetComment),
 	},
 	methods: {
 		/** Version `version` whole (the newest when left out); refused for a version the widget doesn't have. */
@@ -349,6 +443,24 @@ export const WidgetKind = htmlWidgetsPlugin.thing("widget", {
 		 * an op Delta's validator refuses and for a state past `STATE_BYTES_MAX`.
 		 */
 		changeState: method(obj({ ops: StateOps }), obj({ revision: int({ min: 1 }) })),
+		/** A new thread on `anchor`, written on version `version`: a person's starts as a draft, an agent's open. */
+		comment: method(
+			obj({ anchor: union([CommentAnchor, nul()]), version: WidgetVersion, body: CommentBody }),
+			obj({ comment: CommentId }),
+		),
+		/** A reply in comment `comment`'s thread: a draft or open as `comment` would be. */
+		reply: method(obj({ comment: CommentId, body: CommentBody }), obj({ comment: CommentId })),
+		/** Changes what the caller's own draft `comment` says: a sent one was read already. */
+		editComment: method(obj({ comment: CommentId, body: CommentBody })),
+		/** Resolves comment `comment`'s thread (`resolved: false`: opens it again). Drafts stay drafts. */
+		resolveComment: method(obj({ comment: CommentId, resolved: bool() })),
+		/** Removes the caller's own draft `comment`. */
+		removeComment: method(obj({ comment: CommentId })),
+		/**
+		 * Delivers the calling person's drafts to the main agent of the session the widget lives in as their one message;
+		 * they are open from then on. `requestId` makes a retry of the same send land once. Answers how many went.
+		 */
+		sendComments: method(obj({ requestId: str({ min: 1, max: 100 }) }), obj({ sent: int({ min: 1 }) })),
 		/** Writes the next version whole; answers its number. */
 		writeVersion: method(obj({ html: WidgetHtml }), WidgetVersion),
 		/**
@@ -364,7 +476,23 @@ export const WidgetKind = htmlWidgetsPlugin.thing("widget", {
 		// what it hit (bounded per version by `ERRORS_MAX`), sends what it collects and changes its state.
 		read: {
 			label: messages.message("tickRead"),
-			gives: ["newest", "errors", "frame", "report", "send", "widgetState", "changeState", "present"],
+			gives: [
+				"newest",
+				"errors",
+				"frame",
+				"report",
+				"send",
+				"widgetState",
+				"changeState",
+				"present",
+				"comments",
+				"comment",
+				"reply",
+				"editComment",
+				"resolveComment",
+				"removeComment",
+				"sendComments",
+			],
 			atLeast: viewer,
 		},
 		// The HTML as text, for agents only (their read tool, a mention): a person's widget has it only through the frame.

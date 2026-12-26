@@ -4,7 +4,8 @@ import { defineFacet, Translations } from "@earendil-works/pi-roam/v1";
 import { CodeIcon, thingPage } from "@earendil-works/pi-roam/v1/web";
 import { thingMention } from "@earendil-works/pi-roam/v1/web/mentions";
 import { entryRenderer } from "@earendil-works/pi-roam/v1/web/transcript";
-import { WidgetKind, WidgetSend, WidgetView } from "./contract.ts";
+import { WidgetCommentsBody } from "./comments-row.tsx";
+import { WidgetComments, WidgetKind, WidgetSend, WidgetView } from "./contract.ts";
 import { messages } from "./messages.ts";
 import { WidgetSendBody } from "./send-row.tsx";
 import { WidgetMake } from "./widget-make.tsx";
@@ -31,5 +32,6 @@ export default defineFacet((_host, self) => {
 	});
 	thingMention(self, WidgetKind, { title: messages.message("kindTitle"), icon: CodeIcon });
 	entryRenderer(self, WidgetSend, WidgetSendBody);
+	entryRenderer(self, WidgetComments, WidgetCommentsBody);
 	self.contribute(Translations, messages.translations);
 });

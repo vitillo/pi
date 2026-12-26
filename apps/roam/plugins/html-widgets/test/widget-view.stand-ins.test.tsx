@@ -29,6 +29,7 @@ const DATA = {
 	errors: { version: 2, errors: [] },
 	widgetState: { value: {}, revision: 0 },
 	present: [],
+	comments: [],
 };
 
 /** Read whose version 1 has a frame address and version 2 is refused once `refusal` lets it answer. */

@@ -18,6 +18,8 @@ widget can do, the agents' tools and who may do what.
 - **Presence** (`pi.presence`): who has the widget open now, each with a live value their frame set; never saved.
 - **Widget sends** (transcript entry `pi.html-widgets.send`): a value a widget's script sends (`pi.send`), placed in
   the session's transcript as the message of the person whose frame sent it.
+- **Comments** (transcript entry `pi.html-widgets.comments`): threads on a widget's words or on the whole of it, for
+  every widget with nothing in its HTML; a person's stay drafts until they send them all as one message.
 - **The widget view** (`pi.html-widgets.widget`): a version in its frame under a bar stepping through the versions,
   the newest's error count beside it; and widgets as mentions (`@`).
 
@@ -45,6 +47,16 @@ widget can do, the agents' tools and who may do what.
   person's screen only. Answers `{ ok: true, value }` (what it returned, through JSON, at most 1 MiB) or
   `{ ok: false, error }` (what it threw, a frame not listed or closed, no answer within `waitMs`: 10 s by default, at
   most 60 s). Write.
+- `comments({ widget, all? })`: the open threads' comments, oldest first, `{ comments: [{ comment, thread?, quote?,
+  version, body, author, state }] }`; `all: true` adds the resolved ones. People's drafts never show. Read.
+- `comment({ widget, quote?, body })`: a thread of your own on `quote`, words exactly as the widget shows them, or on the
+  whole widget. `reply({ widget, comment, body })` answers in a thread (and opens a resolved one again);
+  `resolve({ widget, comment, resolved? })` resolves it. Read.
+
+A person's comments reach the main agent as one message: their sender block, then `<widget-comments widget="…" name="…"
+version="…">` with one `<comment id="…" under="…">` each (`under`: the heading its words stand under; `reply="true"` in a
+thread already there), its `<quote>` (none: the whole widget) and its `<text>`. Work through them all, write one new
+version for all of them, then answer each with `reply` and `resolve` what needs nothing more.
 
 Show a widget with `pi__things__workspace__open({ thing: widget })`. Errors open widgets hit also come with the next
 request in the `html-widgets` prompt section, each with who reported it.
@@ -83,13 +95,19 @@ In the widget's script:
   the frame follows new versions, and the bar counts the errors it hit.
 - The frame stays loaded while another pane shows; moving its pane to another group reloads it.
 - **+ New** → Widget makes one from HTML you paste.
+- **Comment**: select text in the widget and press **Comment**, or open **Comments** and comment on the whole widget.
+  Enter adds the comment as a draft, which only you see, so you can go on reading and add more; **Send 3 comments** sends
+  them all to the session's agent as one message (Ctrl+Enter adds and sends at once). Drafts can be edited and removed.
+- Commented words are marked: click them for their thread, or a thread's quote to scroll to its words. The agent answers
+  in the thread; reply, resolve or reopen it there. Comments stay across versions: one whose words are gone says so. What
+  you are writing stays while a new version loads.
 - What a widget sends shows in the transcript as your message: the widget's chip, its version and the value as JSON.
 
 ## Rules
 
 | Tick (people read) | Name | Rung | Gives |
 | --- | --- | --- | --- |
-| Read | `read` | Viewer | open a version in its frame, its errors, its state (read and change), who has it open, send |
+| Read | `read` | Viewer | open a version in its frame, its errors, its state (read and change), who has it open, send, comment |
 | Read the source | `source` | Viewer, agents only | a version's HTML as text |
 | Write | `write` | Participant | Read, and write versions, see the open frames, run code in one |
 
@@ -103,6 +121,10 @@ In the widget's script:
   clears them.
 - A send by a person without Send on the session's agents, or from a widget in no session, is refused; a retried send
   is taken once; a Stop keeps it queued for the next run.
+- A widget keeps at most 500 comments of at most 4,000 characters, each quoting at most 2,000. Only drafts are edited or
+  removed, by their author; whoever reads the widget resolves a thread. Sending them needs Send on the session's agents.
+- A comment finds its words by their text, not by a place in the HTML. Words the widget doesn't draw as text (a canvas,
+  an image) can't be selected: comment on the whole widget.
 - Live Pi data, files or machines, or more than one JSON object, are a plugin's kind with a view of its own, not a
   widget.
 

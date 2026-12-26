@@ -42,7 +42,24 @@ const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const PAGES = "pi.html-widgets";
 
 /** What Read grants: the tick and the members it gives. */
-const READ = ["changeState", "errors", "frame", "newest", "present", "read", "report", "send", "widgetState"];
+const READ = [
+	"changeState",
+	"comment",
+	"comments",
+	"editComment",
+	"errors",
+	"frame",
+	"newest",
+	"present",
+	"read",
+	"removeComment",
+	"reply",
+	"report",
+	"resolveComment",
+	"send",
+	"sendComments",
+	"widgetState",
+];
 
 /** What Source grants, agents only: the tick and the member it gives. */
 const SOURCE = ["readVersion", "source"];

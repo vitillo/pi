@@ -5,10 +5,11 @@
 // (`pi.send`) and the widget's state (`pi.state`). `pi.state`'s module (`state-bridge.ts`, 40 KB with Chord Delta) is
 // no part of the page: it is in the plugin's web bundle, which the browser caches, and the view posts its code into the
 // frame once the bridge listens (a script from the Pi's route would be another site's request from the frame's opaque
-// origin, and Chord serves no bytes to one). Until it runs, `pi.state` queues what the widget asks of it.
+// origin, and Chord serves no bytes to one). Until it runs, `pi.state` queues what the widget asks of it. The comments'
+// module (`comment-bridge.ts`) comes the same way; the widget's script has no part in it.
 
 import { ERROR_MAX, PRESENCE_MAX, SEND_MAX } from "./contract.ts";
-import { BRIDGE_CHANNEL, STATE_GLOBAL } from "./own.ts";
+import { BRIDGE_CHANNEL, COMMENTS_GLOBAL, STATE_GLOBAL } from "./own.ts";
 
 /** How often a frame sends its live value at most (`pi.presence.set`): ten times a second, enough for a cursor. */
 const PRESENCE_MS = 100;
@@ -66,12 +67,22 @@ const BRIDGE_SCRIPT = `(() => {
 		},
 		change: (change) => stateImpl ? stateImpl.change(change) : new Promise((resolve, reject) => early.changes.push({ change, resolve, reject })),
 	});
+	const loaded = (code, name) => {
+		new Function(code)();
+		const made = globalThis[name];
+		try { delete globalThis[name]; } catch {}
+		return made;
+	};
+	const ordered = [];
+	let commenting = false;
+	const startComments = (code) => {
+		if (commenting) return;
+		commenting = true;
+		loaded(code, ${JSON.stringify(COMMENTS_GLOBAL)})({ post, listen: (heard) => { ordered.push(heard); } });
+	};
 	const startState = (code) => {
 		if (stateImpl) return;
-		new Function(code)();
-		const make = globalThis[${JSON.stringify(STATE_GLOBAL)}];
-		try { delete globalThis[${JSON.stringify(STATE_GLOBAL)}]; } catch {}
-		stateImpl = make({ post, listen: (heard) => { stateHeard.push(heard); } });
+		stateImpl = loaded(code, ${JSON.stringify(STATE_GLOBAL)})({ post, listen: (heard) => { stateHeard.push(heard); } });
 		for (const watch of early.watches) if (!watch.stopped) watch.stop = stateImpl.watch(watch.watcher);
 		for (const resolve of early.gets) stateImpl.get().then(resolve);
 		for (const { change, resolve, reject } of early.changes) stateImpl.change(change).then(resolve, reject);
@@ -107,6 +118,8 @@ const BRIDGE_SCRIPT = `(() => {
 		const message = event.data;
 		if (!message || message.channel !== channel) return;
 		if (message.kind === "state-module" && typeof message.code === "string") startState(message.code);
+		if (message.kind === "comment-module" && typeof message.code === "string") startComments(message.code);
+		if (message.kind === "comment-marks" || message.kind === "comment-reveal") for (const heard of ordered) heard(message);
 		if (message.kind === "presence" && Array.isArray(message.people)) {
 			people = Object.freeze(message.people);
 			peopleKnown = true;

@@ -12,33 +12,67 @@
 // it twice (an append, a splice): a value waits only for the frame's changes sent before it came, and once their
 // answers came the frame hears their `changed` first, then that value (the newest so released). Changes sent later
 // don't hold it, so a frame changing all the time still sees others' values about one round trip late.
+// The comments' module goes into the frame as `pi.state`'s does, then the words to mark at each change; what the person
+// selects or clicks there comes back to the view (`FrameComments`), untrusted as every message of the frame's.
 
 import type { WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { reportError } from "@earendil-works/pi-roam/v1";
 import { type Access, ErrorLine, useAction, useMessages } from "@earendil-works/pi-roam/v1/web";
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { bridgeMessage, withinSend } from "./bridge-message.ts";
+import { COMMENT_SCRIPT } from "./comment-bridge.generated.ts";
 import {
+	CONTEXT_MAX,
+	type CommentAnchor,
 	ERRORS_MAX,
 	type ErrorReport,
+	HEADING_MAX,
 	type PresentRow,
+	QUOTE_MAX,
 	type WidgetId,
 	type WidgetKind,
 	type WidgetState,
 } from "./contract.ts";
 import { messages } from "./messages.ts";
 import { useOpenFrame } from "./open-frame.ts";
-import { BRIDGE_CHANNEL, type PresentPerson, type ViewMessage } from "./own.ts";
+import {
+	BRIDGE_CHANNEL,
+	type BridgeMessage,
+	type CommentMark,
+	type FrameSelection,
+	type PresentPerson,
+	type ViewMessage,
+} from "./own.ts";
 import { STATE_SCRIPT } from "./state-bridge.generated.ts";
 import styles from "./widgets.module.css";
 
-/** What a framed widget gets: where it is seen from, the widget, its Read, its state, and the version to show. */
+/** The comments as a frame shows them, and what the person does there. */
+export type FrameComments = {
+	/** The words to mark; the same array while nothing changed. */
+	readonly marks: readonly CommentMark[];
+	/** The words looked at: a new comment's, or the thread's. */
+	readonly active: CommentAnchor | null;
+	/** Words to scroll to: a new object for each time. */
+	readonly reveal: { readonly anchor: CommentAnchor } | undefined;
+	/** What is selected now; `undefined` for nothing, also once another frame loads. */
+	readonly onSelection: (selection: FrameSelection | undefined) => void;
+	/** A comment's marked words were clicked. */
+	readonly onHit: (comment: string) => void;
+	/** The comments whose words the frame doesn't show. */
+	readonly onMissing: (comments: readonly string[]) => void;
+};
+
+/**
+ * What a framed widget gets: where it is seen from, the widget, its Read, its state, its comments, and the version to
+ * show.
+ */
 export type FramedWidgetProps = {
 	readonly workspace: WorkspaceId;
 	readonly widget: WidgetId;
 	readonly read: Access<typeof WidgetKind.contract, "read">;
 	readonly state: WidgetState;
 	readonly present: readonly PresentRow[];
+	readonly comments: FrameComments;
 	readonly version: number;
 	readonly className?: string;
 };
@@ -55,6 +89,9 @@ type Flight = {
 	readonly early: Set<number>;
 	held: { readonly value: WidgetState; readonly until: number }[];
 };
+
+/** How much of the widget's text a comment keeps, as the frame cuts it. */
+const LIMITS = { quote: QUOTE_MAX, context: CONTEXT_MAX, heading: HEADING_MAX };
 
 /** How long a frame gathers errors before it reports them: a widget failing in a loop sends one call a second. */
 const REPORT_MS = 1_000;
@@ -77,7 +114,16 @@ type Loaded = {
  * Version `version` of a widget in its sandboxed frame: nothing while its address is asked, its words where the address
  * was refused (never another version's frame under this version's label).
  */
-export function FramedWidget({ workspace, widget, read, state, present, version, className }: FramedWidgetProps) {
+export function FramedWidget({
+	workspace,
+	widget,
+	read,
+	state,
+	present,
+	comments,
+	version,
+	className,
+}: FramedWidgetProps) {
 	const { t } = useMessages(messages);
 	const frame = useRef<HTMLIFrameElement>(null);
 	const [loaded, setLoaded] = useState<Loaded>();
@@ -142,6 +188,38 @@ export function FramedWidget({ workspace, widget, read, state, present, version,
 		const module: ViewMessage = { channel: BRIDGE_CHANNEL, kind: "state-module", code: STATE_SCRIPT };
 		frame.current?.contentWindow?.postMessage(module, "*");
 	}, [ready]);
+	// The comments' module, once; the words to mark, once it listens and at every change; words to scroll to, each once.
+	const { marks, active, reveal } = comments;
+	useEffect(() => {
+		if (!ready) return;
+		const module: ViewMessage = { channel: BRIDGE_CHANNEL, kind: "comment-module", code: COMMENT_SCRIPT };
+		frame.current?.contentWindow?.postMessage(module, "*");
+	}, [ready]);
+	useEffect(() => {
+		if (!ready) return;
+		const message: ViewMessage = { channel: BRIDGE_CHANNEL, kind: "comment-marks", marks, active, limits: LIMITS };
+		frame.current?.contentWindow?.postMessage(message, "*");
+	}, [ready, marks, active]);
+	useEffect(() => {
+		if (reveal === undefined) return;
+		const message: ViewMessage = { channel: BRIDGE_CHANNEL, kind: "comment-reveal", anchor: reveal.anchor };
+		frame.current?.contentWindow?.postMessage(message, "*");
+	}, [reveal]);
+	const heardComments = useEffectEvent(
+		(message: Extract<BridgeMessage, { readonly kind: "selection" | "comment-hit" | "comments-missing" }>) => {
+			if (message.kind === "selection") comments.onSelection(message.selection);
+			else if (message.kind === "comment-hit") comments.onHit(message.comment);
+			else comments.onMissing(message.comments);
+		},
+	);
+	// Another frame: nothing is selected in it, and it says anew which words it doesn't show.
+	useEffect(() => {
+		if (url === undefined) return;
+		return () => {
+			heardComments({ kind: "selection", selection: undefined });
+			heardComments({ kind: "comments-missing", comments: [] });
+		};
+	}, [url]);
 	// The loaded frame's changes (a frame loaded since starts anew, never waiting for its predecessor's answers).
 	const flights = useRef<Flight>(undefined);
 	const flightOf = useEffectEvent((): Flight => {
@@ -244,6 +322,11 @@ export function FramedWidget({ workspace, widget, read, state, present, version,
 					return;
 				case "presence-set":
 					presentValue(message.json);
+					return;
+				case "selection":
+				case "comment-hit":
+				case "comments-missing":
+					heardComments(message);
 					return;
 				case "contextmenu": {
 					const iframe = frame.current;

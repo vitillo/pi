@@ -7,6 +7,7 @@
 // while the hold still has Read: a withdrawal while the version is read refuses the body.
 
 import {
+	type Caller,
 	type Ctx,
 	callerKeyOf,
 	checkValue,
@@ -36,10 +37,14 @@ import {
 	WorkspaceKindOf,
 } from "@earendil-works/pi-roam/v1/server";
 import { SignIns } from "@earendil-works/pi-roam/v1/server/sign-in";
+import { CommentsStore, noComment, serveComments } from "./comment-store.ts";
 import {
+	COMMENTS_MAX,
+	type CommentId,
 	type FrameRow,
 	type PresentRow,
 	type VersionRow,
+	type WidgetComment,
 	type WidgetErrors,
 	WidgetId,
 	WidgetKind,
@@ -49,7 +54,7 @@ import { OpenFrames, serveOpenFrames } from "./frames.ts";
 import { messages } from "./messages.ts";
 import { FRAME_PATH, framePath } from "./own.ts";
 import { htmlWidgetsPlugin } from "./plugin.ts";
-import { sent } from "./sends.ts";
+import { sent, sentComments } from "./sends.ts";
 import { serveStore, WidgetsStore } from "./store.ts";
 
 /** No open frame: a widget's `frames` while none is listed. */
@@ -57,6 +62,7 @@ const NO_FRAMES: FrameRow[] = [];
 
 export default defineFacet((host) => {
 	serveStore(host);
+	serveComments(host);
 	serveOpenFrames(host);
 	thingServer(host, WidgetKind, {
 		implement: ({ thing, workspace, caller, granted, self }) => {
@@ -69,6 +75,28 @@ export default defineFacet((host) => {
 			const runtime = self.registry(ServerRuntime);
 			// Pinned while the widget's object lives: every holder gets its changes as Chord's deltas.
 			const state = store.states.at(thing);
+			const written = self.get(CommentsStore, {});
+			const target = { workspace, widget: thing, given, place };
+			const seen = commentsOf(self, written, thing, caller);
+			/** Who writes a comment, their name now (an agent's is the page's to say), and how it starts. */
+			const authored = (ctx: Ctx<PiRoamPrincipal>) => ({
+				author: caller,
+				authorName: nameOf(ctx.principal),
+				state: caller.kind === "person" ? ("draft" as const) : ("open" as const),
+			});
+			/** Comment `comment` as the caller sees it: another's draft is none. */
+			const visible = async (comment: CommentId, ctx: Ctx<PiRoamPrincipal>): Promise<WidgetComment> => {
+				const row = await written.get({ widget: thing, comment }, ctx);
+				if (!shows(row, caller)) throw noComment(comment);
+				return row;
+			};
+			/** Refuses a comment the caller didn't write. */
+			const own = async (comment: CommentId, ctx: Ctx<PiRoamPrincipal>): Promise<void> => {
+				if (callerKeyOf((await visible(comment, ctx)).author) === callerKeyOf(caller)) return;
+				throw forbidden("html-widgets: only a comment's author changes it", {
+					message: messages.message("notYours"),
+				});
+			};
 			return {
 				newest: () => newest,
 				widgetState: () => state,
@@ -76,7 +104,39 @@ export default defineFacet((host) => {
 				frames: () => self.derive([hub.byWidget], ([by]) => by[thing] ?? NO_FRAMES),
 				present: () => presentOf(self, hub, thing),
 				run: (args, ctx) => hub.run({ widget: thing, ...args }, ctx),
-				send: (args, ctx) => sent({ host: runtime.value.host, workspace, widget: thing, given, place }, args, ctx),
+				send: (args, ctx) => sent({ ...target, host: runtime.value.host }, args, ctx),
+				comments: () => seen,
+				comment: (args, ctx) => written.start({ widget: thing, ...args, ...authored(ctx) }, ctx),
+				reply: async ({ comment, body }, ctx) => {
+					await visible(comment, ctx);
+					return written.reply({ widget: thing, parent: comment, body, ...authored(ctx) }, ctx);
+				},
+				editComment: async ({ comment, body }, ctx) => {
+					await own(comment, ctx);
+					return written.changeDraft({ widget: thing, comment, body }, ctx);
+				},
+				removeComment: async ({ comment }, ctx) => {
+					await own(comment, ctx);
+					return written.changeDraft({ widget: thing, comment }, ctx);
+				},
+				resolveComment: async ({ comment, resolved }, ctx) => {
+					await visible(comment, ctx);
+					return written.resolve({ widget: thing, comment, resolved }, ctx);
+				},
+				sendComments: async ({ requestId }, ctx) => {
+					// Read from the store, not from what is live: a draft just written is in it.
+					const { items } = await written.comments.ofWidget.page({ widget: thing }, COMMENTS_MAX, ctx);
+					const drafts = items.filter((row) => row.state === "draft" && shows(row, caller));
+					if (drafts.length === 0) {
+						throw invalid("args", "html-widgets: no drafts to send", {
+							message: messages.message("nothingToSend"),
+						});
+					}
+					const { version } = newest.value;
+					await sentComments({ ...target, host: runtime.value.host }, { version, drafts, requestId }, ctx);
+					await written.open({ widget: thing, comments: drafts.map(({ comment }) => comment) }, ctx);
+					return { sent: drafts.length };
+				},
 				errors: () => errorsOf(self, store, thing, newest),
 				readVersion: ({ version }, ctx) =>
 					store.read({ widget: thing, ...(version === undefined ? {} : { version }) }, ctx),
@@ -116,9 +176,10 @@ export default defineFacet((host) => {
 		making: async ({ thing, input }, ctx) => {
 			await (await ctx.get(WidgetsStore, {})).write({ widget: thing, html: input.html }, ctx);
 		},
-		/** Its versions, errors and state go with it. The things layer may run this again; `clear` is safe to repeat. */
+		/** Its versions, errors, state and comments go with it. The things layer may run this again; `clear` is safe to repeat. */
 		deleted: async (thing, ctx) => {
 			await (await ctx.get(WidgetsStore, {})).clear({ widget: thing }, ctx);
+			await (await ctx.get(CommentsStore, {})).clear({ widget: thing }, ctx);
 		},
 	});
 	serveFrames(host);
@@ -163,6 +224,22 @@ function presentOf(
 					}));
 		return rows;
 	});
+}
+
+/** Whether `caller` sees comment `row`: a draft is its author's alone. */
+function shows({ state, author }: WidgetComment, caller: Caller): boolean {
+	return state !== "draft" || callerKeyOf(author) === callerKeyOf(caller);
+}
+
+/** The comments on `widget` that `caller` sees, oldest first. */
+function commentsOf(
+	self: Self<PiRoamPrincipal>,
+	store: Reference<typeof CommentsStore>,
+	widget: WidgetId,
+	caller: Caller,
+): Watchable<WidgetComment[]> {
+	const rows = self.liveQuery(store.comments.ofWidget, { widget }, { first: COMMENTS_MAX });
+	return self.derive([rows], ([{ rows }]) => rows.filter((row) => shows(row, caller)));
 }
 
 /** The refusal of a version the widget doesn't have, as the store words it. */

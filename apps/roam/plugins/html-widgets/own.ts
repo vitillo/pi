@@ -1,7 +1,16 @@
 // The HTML widgets plugin's own names, which its facets share: not its public API, so no other plugin imports them.
 
 import type { JsonValue, WorkspaceId } from "@earendil-works/pi-roam/v1";
-import type { ErrorReport, FrameAnswer, FrameSeen, WidgetId, WidgetState } from "./contract.ts";
+import type { FrameOrder } from "./comment-bridge.ts";
+import type {
+	CommentAnchor,
+	CommentId,
+	ErrorReport,
+	FrameAnswer,
+	FrameSeen,
+	WidgetId,
+	WidgetState,
+} from "./contract.ts";
 import { htmlWidgetsPlugin } from "./plugin.ts";
 
 /** The widget route's path: below it, the widget's workspace, its id and the version's number. */
@@ -20,6 +29,18 @@ export function framePath(workspace: WorkspaceId, widget: WidgetId, version: num
  * inline bridge (`frame.ts`) to take and remove.
  */
 export const STATE_GLOBAL = "__piWidgetState";
+
+/** The global the comments' module (`comment-bridge.ts`) leaves its starter under, taken and removed likewise. */
+export const COMMENTS_GLOBAL = "__piWidgetComments";
+
+/** A sent or draft comment's words, for a frame to mark. */
+export type CommentMark = { readonly comment: CommentId; readonly anchor: CommentAnchor };
+
+/** A box in a frame's own CSS pixels. */
+export type FrameRect = { readonly x: number; readonly y: number; readonly width: number; readonly height: number };
+
+/** What a person has selected in a frame: the words, and where they are in it now. */
+export type FrameSelection = { readonly anchor: CommentAnchor; readonly rect: FrameRect };
 
 /** The `channel` field of every message a framed widget posts to the view showing it. */
 export const BRIDGE_CHANNEL = "pi.html-widgets";
@@ -50,7 +71,9 @@ export type WidgetContextMenuPayload = {
  * What a framed widget posts (`frame.ts`'s script): an error it hit (`source`: its console's errors, an uncaught error
  * or rejection, a CSP violation), that it listens (`ready`), its answer to code it ran (what it returned as JSON text,
  * or what it threw), a value it sends to the agent, a change of its state (Chord Delta's ops, checked by the store),
- * its live value for the others (`pi.presence.set`, JSON text), or a modified contextmenu event for host plugins.
+ * its live value for the others (`pi.presence.set`, JSON text), a modified contextmenu event for host plugins, what the
+ * person selected (`undefined`: nothing now), a click on a comment's marked words, or the comments whose words it doesn't
+ * show.
  * Untrusted: the view checks each field.
  */
 export type BridgeMessage =
@@ -60,7 +83,10 @@ export type BridgeMessage =
 	| { readonly kind: "send"; readonly id: string; readonly json: string }
 	| { readonly kind: "change"; readonly id: string; readonly ops: unknown[] }
 	| { readonly kind: "presence-set"; readonly json: string }
-	| { readonly kind: "contextmenu"; readonly payload: WidgetContextMenuPayload };
+	| { readonly kind: "contextmenu"; readonly payload: WidgetContextMenuPayload }
+	| { readonly kind: "selection"; readonly selection: FrameSelection | undefined }
+	| { readonly kind: "comment-hit"; readonly comment: string }
+	| { readonly kind: "comments-missing"; readonly comments: readonly string[] };
 
 /**
  * One open frame as a framed widget sees it (`pi.presence`): who, whether it is this frame, whether it is in front, its
@@ -80,11 +106,13 @@ export type PresentPerson = {
  * What the view posts to its framed widget: code to run, whether one of its sends was delivered, `pi.state`'s module
  * (once the bridge listens, before the state), the widget's state (each time it changes, and once the bridge listens),
  * who has it open with their live values (likewise), and whether one of its changes was applied (the revision that
- * holds it) or refused.
+ * holds it) or refused; and, for comments, their module (likewise once), the words to mark, and words to scroll to.
  */
 export type ViewMessage =
 	| { readonly channel: typeof BRIDGE_CHANNEL; readonly kind: "run"; readonly id: string; readonly code: string }
 	| { readonly channel: typeof BRIDGE_CHANNEL; readonly kind: "state-module"; readonly code: string }
+	| { readonly channel: typeof BRIDGE_CHANNEL; readonly kind: "comment-module"; readonly code: string }
+	| ({ readonly channel: typeof BRIDGE_CHANNEL } & FrameOrder)
 	| { readonly channel: typeof BRIDGE_CHANNEL; readonly kind: "presence"; readonly people: readonly PresentPerson[] }
 	| ({ readonly channel: typeof BRIDGE_CHANNEL; readonly kind: "state" } & WidgetState)
 	| {

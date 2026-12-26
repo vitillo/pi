@@ -1,8 +1,18 @@
 // What a framed widget's bridge posts, as the view takes it (`frame.ts` writes it): a trust boundary, every field
 // checked. Values past their bounds are no message, or an answer that says so, so that no call waits on them.
 
-import { type AskId, ERROR_MAX, PRESENCE_MAX, RUN_VALUE_MAX, SEND_MAX, STATE_OPS_MAX } from "./contract.ts";
-import { BRIDGE_CHANNEL, type BridgeMessage, type WidgetContextMenuPayload } from "./own.ts";
+import { checkValue } from "@earendil-works/pi-roam/v1";
+import {
+	type AskId,
+	COMMENTS_MAX,
+	CommentAnchor,
+	ERROR_MAX,
+	PRESENCE_MAX,
+	RUN_VALUE_MAX,
+	SEND_MAX,
+	STATE_OPS_MAX,
+} from "./contract.ts";
+import { BRIDGE_CHANNEL, type BridgeMessage, type FrameRect, type WidgetContextMenuPayload } from "./own.ts";
 
 /** A message from a framed widget as the bridge sends it, or `undefined` for anything else. */
 export function bridgeMessage(data: unknown): BridgeMessage | undefined {
@@ -39,9 +49,33 @@ export function bridgeMessage(data: unknown): BridgeMessage | undefined {
 			const payload = contextMenuOf(message);
 			return payload === undefined ? undefined : { kind: "contextmenu", payload };
 		}
+		case "selection": {
+			if (message.anchor === null) return { kind: "selection", selection: undefined };
+			const rect = rectOf(message.rect);
+			if (rect === undefined || checkValue(CommentAnchor, message.anchor) !== undefined) return undefined;
+			// Checked against its schema just above.
+			return { kind: "selection", selection: { anchor: message.anchor as CommentAnchor, rect } };
+		}
+		case "comment-hit":
+			return isId(message.comment) ? { kind: "comment-hit", comment: message.comment } : undefined;
+		case "comments-missing":
+			if (!Array.isArray(message.comments) || message.comments.length > COMMENTS_MAX) return undefined;
+			return { kind: "comments-missing", comments: message.comments.filter(isId) };
 		default:
 			return undefined;
 	}
+}
+
+/** A box as a frame says it, or `undefined` for anything else. */
+function rectOf(value: unknown): FrameRect | undefined {
+	if (typeof value !== "object" || value === null) return undefined;
+	const box = value as Record<string, unknown>;
+	const x = finiteNumber(box.x);
+	const y = finiteNumber(box.y);
+	const width = finiteNumber(box.width);
+	const height = finiteNumber(box.height);
+	if (x === undefined || y === undefined || width === undefined || height === undefined) return undefined;
+	return { x, y, width, height };
 }
 
 function finiteNumber(value: unknown): number | undefined {
@@ -55,13 +89,8 @@ function contextMenuOf(message: Record<string, unknown>): WidgetContextMenuPaylo
 	if (typeof message.element !== "object" || message.element === null) return undefined;
 	const el = message.element as Record<string, unknown>;
 	if (typeof el.tag !== "string" || el.tag === "" || typeof el.selector !== "string") return undefined;
-	if (typeof el.rect !== "object" || el.rect === null) return undefined;
-	const r = el.rect as Record<string, unknown>;
-	const x = finiteNumber(r.x);
-	const y = finiteNumber(r.y);
-	const width = finiteNumber(r.width);
-	const height = finiteNumber(r.height);
-	if (x === undefined || y === undefined || width === undefined || height === undefined) return undefined;
+	const rect = rectOf(el.rect);
+	if (rect === undefined) return undefined;
 	return {
 		clientX,
 		clientY,
@@ -76,7 +105,7 @@ function contextMenuOf(message: Record<string, unknown>): WidgetContextMenuPaylo
 			selector: el.selector.slice(0, 400),
 			text: typeof el.text === "string" ? el.text.slice(0, 500) : "",
 			outerHTML: typeof el.outerHTML === "string" ? el.outerHTML.slice(0, 4000) : "",
-			rect: { x, y, width, height },
+			rect,
 		},
 	};
 }

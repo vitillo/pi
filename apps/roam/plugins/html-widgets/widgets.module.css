@@ -1,11 +1,13 @@
 /*
  * The HTML widgets plugin's parts: the view (a bar of versions over the widget's frame, which fills the area), the make
- * form, and a send in the transcript (the widget's chip and version over its value). Elanor's tokens only. The frame
+ * form, the comments beside the frame, and in the transcript a send (the widget's chip and version over its value) and
+ * sent comments. Elanor's tokens only. The frame
  * has no background of its own: a widget that sets none is drawn on the browser's default for its colour scheme, as it
  * would be on its own.
  */
 
 .view {
+	container-type: inline-size;
 	display: flex;
 	flex: 1;
 	flex-direction: column;
@@ -74,6 +76,222 @@
 	flex: 1;
 	block-size: 100%;
 	min-block-size: 0;
+}
+
+/* The frame and, once opened, its comments: beside it, or under it in a narrow pane. */
+.beside {
+	display: flex;
+	flex: 1;
+	min-block-size: 0;
+	min-inline-size: 0;
+}
+
+/* The frame's place, which Comment stands over. */
+.stage {
+	position: relative;
+	display: flex;
+	flex: 1;
+	min-block-size: 0;
+	min-inline-size: 0;
+}
+
+.offer {
+	position: absolute;
+	translate: -50% 0;
+	box-shadow: 0 2px 10px rgb(0 0 0 / 0.25);
+}
+
+/* A phone's own selection handles hang under the selected text. */
+@media (pointer: coarse) {
+	.offer {
+		margin-block-start: var(--semantic-dimension-space-gap-medium);
+	}
+}
+
+.commentsToggle {
+	margin-inline-start: auto;
+	color: var(--semantic-color-text-secondary);
+}
+
+.unsent {
+	color: var(--semantic-color-text-primary);
+}
+
+.panel {
+	display: flex;
+	flex: 0 0 min(22rem, 45%);
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-small);
+	box-sizing: border-box;
+	min-block-size: 0;
+	padding-inline-start: var(--semantic-dimension-space-padding-medium);
+	border-inline-start: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-secondary);
+}
+
+@container (inline-size < 44rem) {
+	.beside {
+		flex-direction: column;
+	}
+
+	.panel {
+		flex: 0 0 55%;
+		padding-block-start: var(--semantic-dimension-space-padding-small);
+		padding-inline-start: 0;
+		border-block-start: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-secondary);
+		border-inline-start: 0;
+	}
+}
+
+.panelHead {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+}
+
+.panelFoot {
+	display: flex;
+	flex-direction: column;
+}
+
+.threads {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-medium);
+	min-block-size: 0;
+	overflow-y: auto;
+	overscroll-behavior: contain;
+}
+
+.hint {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: var(--semantic-dimension-space-gap-small);
+}
+
+.thread {
+	display: flex;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-small);
+	padding: var(--semantic-dimension-space-padding-medium);
+	border: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-secondary);
+	border-radius: var(--semantic-dimension-radius-medium);
+}
+
+.thread[data-active] {
+	border-color: var(--semantic-color-border-primary);
+}
+
+.show {
+	padding: 0;
+	border: 0;
+	background: none;
+	color: inherit;
+	font: inherit;
+	text-align: start;
+	cursor: pointer;
+}
+
+/* The words a comment is about, set off from what it says: at most three lines of them. */
+.quote {
+	display: -webkit-box;
+	overflow: hidden;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 3;
+	padding-inline-start: var(--semantic-dimension-space-padding-small);
+	border-inline-start: var(--semantic-dimension-border-width-medium) solid var(--semantic-color-border-warning);
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-secondary);
+	overflow-wrap: anywhere;
+}
+
+.said {
+	display: flex;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-x-small);
+}
+
+.saidHead {
+	display: flex;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-small);
+}
+
+.who {
+	font: var(--semantic-typography-ui-primary);
+}
+
+.own {
+	display: inline-flex;
+	margin-inline-start: auto;
+}
+
+/* What a comment says: Markdown in the interface's typeface. */
+.body {
+	--semantic-typography-prose-primary-font-family: var(--semantic-typography-ui-primary-font-family);
+	--semantic-typography-prose-secondary-font-family: var(--semantic-typography-ui-secondary-font-family);
+	min-inline-size: 0;
+	overflow-wrap: anywhere;
+	-webkit-user-select: text;
+	user-select: text;
+}
+
+.body > :first-child {
+	margin-block-start: 0;
+}
+
+.body > :last-child {
+	margin-block-end: 0;
+}
+
+.faded {
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-secondary);
+}
+
+/* The keys are a keyboard's: a touch screen shows its buttons alone. */
+@media (pointer: coarse) {
+	.keys {
+		display: none;
+	}
+}
+
+.form {
+	display: flex;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-small);
+}
+
+.actions {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-small);
+}
+
+.quiet {
+	color: var(--semantic-color-text-secondary);
+}
+
+.resolved {
+	align-self: flex-start;
+	color: var(--semantic-color-text-secondary);
+}
+
+.sentList {
+	display: flex;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-medium);
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.sentItem {
+	display: flex;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-x-small);
 }
 
 .make {
