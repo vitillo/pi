@@ -345,6 +345,18 @@ export function isStandalone(standalone: Standalone, name: string, args: () => C
 	return which === true || (which?.(args()) ?? false);
 }
 
+/** No suppressed tools. */
+const NO_SUPPRESSED: ReadonlySet<string> = new Set();
+
+/** Tools whose `ToolCard` sets `suppressTurn: true` (omits the settled turn at normal detail levels). */
+export function suppressedTools(cards: ReadonlyMap<string, TableItem<ToolCardEntry>> | undefined): ReadonlySet<string> {
+	const names: string[] = [];
+	for (const item of cards?.values() ?? []) {
+		if (item.value.card.suppressTurn === true) names.push(item.value.tool);
+	}
+	return names.length === 0 ? NO_SUPPRESSED : new Set(names);
+}
+
 /** No script's call shows a result. */
 const NO_RESULTS: readonly NestedCall[] = [];
 

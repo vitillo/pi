@@ -884,6 +884,110 @@ describe("an answer in its place", () => {
 	});
 });
 
+describe("silent turns", () => {
+	const SUPPRESSED = new Set(["crucible__coordinator__stay_silent"]);
+
+	it("omits a settled turn that invoked a suppressTurn tool at detail 1 and 2, and keeps it at detail 3 and 4", () => {
+		id = 0;
+		const items = [
+			user("first"),
+			assistant([{ type: "text", text: "Visible reply." }]),
+			user("wake"),
+			assistant([call("c1", "crucible__coordinator__stay_silent")], "toolUse"),
+			result("c1"),
+			assistant([{ type: "text", text: "Holding updates until the remaining threads finish." }]),
+			user("next"),
+			assistant([{ type: "text", text: "Second visible reply." }]),
+		];
+		for (const detail of [1, 2] as const) {
+			const rows = committedRows(
+				items,
+				new RowCache(),
+				new CallCache(),
+				NONE,
+				NO_RESULTS,
+				detail,
+				undefined,
+				SUPPRESSED,
+			);
+			assert.deepEqual(
+				kinds(rows),
+				["edge", "user", "answer", "user", "user", "answer"],
+				`detail ${detail} omits the silent turn's activity and answer`,
+			);
+		}
+		for (const detail of [3, 4] as const) {
+			const rows = committedRows(
+				items,
+				new RowCache(),
+				new CallCache(),
+				NONE,
+				NO_RESULTS,
+				detail,
+				undefined,
+				SUPPRESSED,
+			);
+			assert.equal(
+				rows.filter((r) => r.kind === "answer").length,
+				3,
+				`detail ${detail} preserves the silent turn for inspection`,
+			);
+		}
+	});
+
+	it("suppresses a turn calling a suppressTurn tool via external codemode, unless the call errored", () => {
+		id = 0;
+		const codeCall: Record<string, unknown> = {
+			type: "toolCall",
+			id: "m1",
+			name: "mcp__crucible__codemode",
+			arguments: { code: "return await tools.crucible__coordinator__stay_silent({ reason: 'holding_updates' });" },
+		};
+		const okItems = [
+			user("wake"),
+			assistant([codeCall], "toolUse"),
+			result("m1"),
+			assistant([{ type: "text", text: "Holding." }]),
+		];
+		const okRows = committedRows(
+			okItems,
+			new RowCache(),
+			new CallCache(),
+			NONE,
+			NO_RESULTS,
+			2,
+			undefined,
+			SUPPRESSED,
+		);
+		assert.deepEqual(kinds(okRows), ["edge", "user"]);
+
+		const errResult = entry("pi.tool-result", {
+			role: "toolResult",
+			toolCallId: "m1",
+			toolName: "mcp__crucible__codemode",
+			content: [{ type: "text", text: "boom" }],
+			isError: true,
+		});
+		const errItems = [
+			user("wake"),
+			assistant([codeCall], "toolUse"),
+			errResult,
+			assistant([{ type: "text", text: "Failed to stay silent." }]),
+		];
+		const errRows = committedRows(
+			errItems,
+			new RowCache(),
+			new CallCache(),
+			NONE,
+			NO_RESULTS,
+			2,
+			undefined,
+			SUPPRESSED,
+		);
+		assert.deepEqual(kinds(errRows), ["edge", "user", "activity", "answer"]);
+	});
+});
+
 /** Committed rows a tail follows: a person's input, a run's line, a final answer, a stop. */
 const ASKED = { kind: "user", key: "e:1", entry: {} } as Row;
 const RAN = {

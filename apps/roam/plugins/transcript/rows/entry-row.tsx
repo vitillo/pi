@@ -20,7 +20,9 @@ export function EntryRow({ entry, expand }: { readonly entry: EntryRecord; reado
 	const renderers = useRegistry(EntryRenderers);
 	const { session, conversation } = useTranscript();
 	const senders = use(SendersContext);
-	const Render = renderers?.get(entry.kind)?.value.component;
+	const reg = renderers?.get(entry.kind)?.value;
+	if (reg?.hidden === true) return null;
+	const Render = reg?.component;
 	const drawn = drawnInput(entry);
 	if (drawn !== undefined) {
 		// A drawn input whose plugin draws nothing (gone, not installed): its words, as a person's message is drawn.

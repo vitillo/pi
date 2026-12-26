@@ -523,6 +523,8 @@ export type EntryRendererProps<D extends JsonValue> = {
 export type EntryRendererEntry = {
 	readonly kind: string;
 	readonly component: ComponentType<EntryRendererProps<JsonValue>>;
+	/** When true, entries of this kind (committed or queued) render nothing in the transcript. */
+	readonly hidden?: boolean;
 };
 
 /** Every entry kind's renderer, by kind (the first by plugin name wins a kind; a second is reported). */
@@ -538,10 +540,17 @@ export function entryRenderer<D extends JsonValue>(
 	self: FacetSelf,
 	entry: Entry<D>,
 	Render: ComponentType<EntryRendererProps<D>>,
+	options?: { readonly hidden?: boolean },
 ): void {
 	// A renderer is picked by its entry's kind, which types its data (Durable's `defineEntry<D>`): the registry keeps
 	// it erased.
-	collect(self, EntryRenderers, [{ kind: entry.kind, component: Render as EntryRendererEntry["component"] }]);
+	collect(self, EntryRenderers, [
+		{
+			kind: entry.kind,
+			component: Render as EntryRendererEntry["component"],
+			...(options?.hidden ? { hidden: true } : {}),
+		},
+	]);
 }
 
 /** A tool call's state: live from Durable's slots, then from its result entry. */
@@ -723,6 +732,11 @@ export type ToolCard = {
 	 * point: no built-in card uses it now (the agents' `open` reaches every page viewing the session by an event).
 	 */
 	arrived?(call: ArrivedCall, at: { readonly side: SessionSide | undefined }): void;
+	/**
+	 * When true, a settled turn that invokes this tool (directly or inside a codemode script) is omitted from the
+	 * transcript at normal detail levels (`detail < 3`) so background bookkeeping turns stay completely silent.
+	 */
+	suppressTurn?: boolean;
 };
 
 /**

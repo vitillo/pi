@@ -45,7 +45,9 @@ export function QueuedRow({ item }: { readonly item: number }) {
 	if (queued === undefined) return null;
 	const { author, content, mentions } = saidOf(queued.entry, queued.content);
 	const drawn = drawnInput(queued.entry);
-	const Render = drawn === undefined ? undefined : renderers?.get(queued.entry!.kind)?.value.component;
+	const entryReg = drawn === undefined ? undefined : renderers?.get(queued.entry!.kind)?.value;
+	if (entryReg?.hidden === true) return null;
+	const Render = entryReg?.component;
 	const message = {
 		// An entry of another plugin's kind (no harness author): "Someone", as once committed; no entry at all is a
 		// plain input, placed as Durable's own `pi.user`.

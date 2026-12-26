@@ -9,7 +9,7 @@ import { type EpochMs, epochOf, type JsonObject } from "@earendil-works/pi-roam/
 import { INPUT_ENTRY } from "@earendil-works/pi-roam/v1/harness";
 import { ChatEntry } from "@earendil-works/pi-roam/v1/sessions";
 import type { AssistantMessage, EntryRecord, TranscriptItem } from "@earendil-works/pi-roam/v1/web";
-import { isStandalone, listedArgs, listedCalls, type Standalone } from "./cards.ts";
+import { callFailed, callStatus, isStandalone, listedArgs, listedCalls, type Standalone } from "./cards.ts";
 import { answerOf, contextText, entryTime } from "./content.ts";
 import type { NestedCall } from "./contract.web.ts";
 import { type Detail, groupsNotes } from "./detail.ts";
@@ -263,6 +263,7 @@ export function committedRows(
 	placement: ResultPlacement,
 	detail: Detail,
 	revealEntry?: EntryId,
+	suppressed?: ReadonlySet<string>,
 ): readonly Row[] {
 	const results = new Map<string, EntryRecord>();
 	const called = new Set<string>();
@@ -357,7 +358,66 @@ export function committedRows(
 	}
 	activity.flush();
 	cache.sweep();
-	return hasRequests ? placeRequestRows(rows) : rows;
+	const placed = hasRequests ? placeRequestRows(rows) : rows;
+	return suppressed !== undefined && suppressed.size > 0 && detail < 3
+		? suppressSilentTurns(placed, suppressed)
+		: placed;
+}
+
+/** Whether `call` invokes one of `suppressed` (directly, nested in Pi codemode, or inside an external codemode script). */
+function callSuppressesTurn(call: CallRef, suppressed: ReadonlySet<string>): boolean {
+	if (call.kind !== "call") return false;
+	if (call.result !== undefined && callFailed(callStatus(call, undefined, false))) return false;
+	if (suppressed.has(call.name)) return true;
+	const nested = listedCalls(call);
+	if (nested?.some((n) => n.status !== "error" && suppressed.has(n.name))) return true;
+	if ((call.name === "codemode" || call.name.endsWith("__codemode")) && typeof call.args.code === "string") {
+		for (const tool of suppressed) {
+			if (call.args.code.includes(tool)) return true;
+		}
+	}
+	return false;
+}
+
+/** Omits settled background turns that invoked a `suppressTurn` tool (e.g. `stay_silent`) at normal detail levels. */
+function suppressSilentTurns(rows: readonly Row[], suppressed: ReadonlySet<string>): readonly Row[] {
+	const out: Row[] = [];
+	let turn: Row[] = [];
+	const flushTurn = () => {
+		if (turn.length === 0) return;
+		let silent = false;
+		for (const row of turn) {
+			if (row.kind === "activity") {
+				if (row.steps.some((s) => s.kind === "call" && callSuppressesTurn(s.call, suppressed))) {
+					silent = true;
+					break;
+				}
+			} else if (row.kind === "call" || row.kind === "step") {
+				if (callSuppressesTurn(row.call, suppressed)) {
+					silent = true;
+					break;
+				}
+			}
+		}
+		if (!silent) out.push(...turn);
+		turn = [];
+	};
+	for (const row of rows) {
+		if (
+			row.kind === "edge" ||
+			row.kind === "gap" ||
+			row.kind === "user" ||
+			row.kind === "entry" ||
+			row.kind === "marker"
+		) {
+			flushTurn();
+			out.push(row);
+		} else {
+			turn.push(row);
+		}
+	}
+	flushTurn();
+	return out;
 }
 
 /** Place a request next to its loaded call, keeping the committed row as its anchor. */
