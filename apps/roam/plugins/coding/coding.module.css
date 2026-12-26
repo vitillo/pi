@@ -503,6 +503,10 @@
 		padding-block: var(--semantic-dimension-space-padding-x-large);
 	}
 
+	.frame[data-minimal] {
+		padding-block-start: 0;
+	}
+
 	.frame:has([data-main-foot]:not([hidden] *)) {
 		padding-block-end: 0;
 	}

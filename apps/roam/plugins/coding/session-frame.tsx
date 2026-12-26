@@ -313,7 +313,7 @@ const FrameBody = memo(function FrameBody({
 	return (
 		<OpenConversationProvider value={open}>
 			<SessionSideProvider value={moves.side}>
-				<div className={styles.frame} data-coding-session={session}>
+				<div className={styles.frame} data-coding-session={session} data-minimal={minimal ? "" : undefined}>
 					{placed ? (
 						minimal ? null : (
 							<SessionHeader conversation={main} items={parts.header} session={session} things={thingsButton} />

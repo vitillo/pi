@@ -179,7 +179,7 @@ export const SessionArea = memo(function SessionArea({
 				})}
 				{minimal && panes.length === 1 && focused === TRANSCRIPT ? (
 					transcript
-				) : moves.narrow ? (
+				) : minimal || moves.narrow ? (
 					<SessionStrip panes={panes} tabs={tabs} />
 				) : (
 					<PaneLayout

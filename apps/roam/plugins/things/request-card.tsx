@@ -107,7 +107,7 @@ export function RequestCardView({ request, at }: ComponentProps<typeof RequestCa
 					{icon}
 					<Text className={styles.label} render={<span />}>
 						{shown ? label : t("requestAsked")}
-						{shown && shown.workspace !== at.session && ` · ${shown.place.replace(/^Root › /, "")}`}
+						{shown && shown.workspace !== at?.session && ` · ${shown.place.replace(/^Root › /, "")}`}
 					</Text>
 				</Stack>
 				{shown && <RequestStatus status={status} waiting={shown.waiting} />}
