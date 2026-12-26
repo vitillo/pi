@@ -404,6 +404,12 @@ describe("the live tail", () => {
 		// A final answer or a stop ends the run, also in the frame before the busy slice says so.
 		for (const last of [FINAL, STOPPED])
 			assert.deepEqual(keys(tailRows(slices(undefined), new Set(), last, NONE, 2, [])), [], last.key);
+		// A fresh generation after a tool-less answer (e.g. mid-turn commentary or goal continuation) shows the working line.
+		assert.deepEqual(
+			keys(tailRows(slices(streaming([])), new Set(), FINAL, NONE, 2, [])),
+			[afterKey("act", FINAL.key)],
+			"fresh generation after final answer",
+		);
 	});
 
 	it("draws the streaming answer once its words show; until then the run's line stands for the run", () => {

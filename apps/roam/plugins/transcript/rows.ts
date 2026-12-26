@@ -776,15 +776,15 @@ function inPlaceOf(previous: Row): string | undefined {
 
 /**
  * Whether the run goes on after committed row `last` with a line of its own: not after an activity (the run's line
- * already), a final answer or a stop (the run is over: the busy slice lags them by a frame); after a failure only while
- * a fresh answer streams (a retry).
+ * already) or a stop (the run is over: the busy slice lags them by a frame); after a final answer or a failure only
+ * while a fresh answer streams (e.g. a mid-turn commentary boundary, native goal continuation, or a retry).
  */
 function goesOn(last: Row, fresh: boolean): boolean {
 	switch (last.kind) {
 		case "activity":
 			return false;
 		case "answer":
-			return !last.final;
+			return !last.final || fresh;
 		case "marker":
 			return last.marks !== "stopped";
 		case "failed":
