@@ -11,7 +11,10 @@
 import assert from "node:assert/strict";
 import { afterEach, describe, it } from "node:test";
 import { BACKGROUND_CONTEXT as context, MyMarks, type WorkspaceId } from "@earendil-works/pi-roam/v1";
-import { mentionPart } from "@earendil-works/pi-roam/v1/mentions";
+import { Project } from "@earendil-works/pi-roam/v1/coding";
+import { DocumentKind } from "@earendil-works/pi-roam/v1/markdown-documents";
+import { mentionPart, WorkspaceMention } from "@earendil-works/pi-roam/v1/mentions";
+import { MyPreferences } from "@earendil-works/pi-roam/v1/preferences";
 import { SessionMention } from "@earendil-works/pi-roam/v1/sessions";
 import { DESKTOP, ids, PHONE } from "@earendil-works/pi-roam/v1/testing";
 import type { PageStandIns } from "@earendil-works/pi-roam/v1/testing/page";
@@ -19,7 +22,8 @@ import { droppedMentions } from "@earendil-works/pi-roam/v1/web/mentions";
 import { fireEvent, waitFor } from "@testing-library/dom";
 import { at, codingStandIns, DEPLOY_FIX, LOOSE, P3, PI, sessionPlace } from "../../../test/coding-stand-ins.tsx";
 import { dragData } from "../../../test/drag-data.ts";
-import { Pinned, PinnedOrder, SessionOrder } from "../pins.ts";
+import { Pinned, PinnedOrder, SessionOrder, TopLevelOrder } from "../pins.ts";
+import { TOP_LEVEL_SESSIONS_SLOT } from "../rail-order.ts";
 
 let page: PageStandIns | undefined;
 
@@ -58,6 +62,22 @@ function markWrites(): unknown[] {
 	);
 }
 
+function topLevelOrderWrites(): unknown[] {
+	return page!.log.calls.flatMap(({ contract, method, params, args }) =>
+		contract === MyPreferences.name &&
+		method === "set" &&
+		(params as { readonly key?: string }).key === TopLevelOrder.name
+			? [args]
+			: [],
+	);
+}
+
+function directItemIdsInLevel(level: WorkspaceId): string[] {
+	return [...document.querySelectorAll<HTMLElement>(`[data-coding-level='${level}'] > ul > [data-coding-item]`)].map(
+		(el) => el.dataset.codingItem!,
+	);
+}
+
 /** Builds a bubbling drag event with `clientY` preserved in jsdom (where `DragEvent` is absent). */
 function dragEvent(type: "dragstart" | "dragover" | "drop", dataTransfer: ReturnType<typeof dragData>, clientY = 0) {
 	const event = new MouseEvent(type, { bubbles: true, cancelable: true, clientY });
@@ -67,7 +87,8 @@ function dragEvent(type: "dragstart" | "dragover" | "drop", dataTransfer: Return
 
 /** Stubs a row's bounding rect (top=0, height=40) so clientY=5 is "before" and clientY=35 is "after". */
 function stubRect(el: HTMLElement): void {
-	const line = el.querySelector<HTMLElement>("[data-coding-row]")?.parentElement ?? el;
+	const marker = el.querySelector<HTMLElement>("[data-coding-row], [data-coding-thing], [data-coding-inert]");
+	const line = marker === null ? el : marker.hasAttribute("data-coding-inert") ? marker : (marker.parentElement ?? el);
 	line.getBoundingClientRect = () =>
 		({
 			top: 0,
@@ -271,6 +292,122 @@ describe("manual session reordering in the rail", () => {
 			from: s2,
 			mentions: [mentionPart(SessionMention, { session: s2 }, "Second task")],
 		});
+		assert.deepEqual(page.errors, []);
+	});
+});
+
+describe("top-level item reordering in the rail", () => {
+	it("drags top-level places and content things across each other, persists TopLevelOrder, and keeps mention drag intact", async () => {
+		const board = ids.thing("th-board");
+		const home = ids.workspace("ws-home");
+		page = await codingStandIns(
+			{
+				address: at([PI, P3]),
+				viewport: DESKTOP,
+				builtIns: ["markdown-documents"],
+				kinds: [DocumentKind],
+				thingsInPi: [{ thing: board, kind: DocumentKind.name, name: "Kanban board" }],
+				inPi: [{ workspace: home, kind: Project.name, name: "Home", children: [] }],
+			},
+			context,
+		);
+		await present(`[data-coding-thing='${board}']`);
+		await present(`[data-coding-row='${home}']`);
+		// Default root order: content things, root sessions, places (alphabetical: Home before p3).
+		assert.deepEqual(directItemIdsInLevel(PI), [board, LOOSE, home, P3]);
+
+		// Drag P3 (expanded project) before Kanban board (content thing).
+		const p3Link = await present(`[data-coding-row='${P3}']`);
+		const boardItem = await present(`[data-coding-item='${board}']`);
+		stubRect(boardItem);
+
+		const data = dragData();
+		fireEvent(p3Link, dragEvent("dragstart", data));
+		assert.equal(data.effectAllowed, "copyMove");
+		assert.deepEqual(droppedMentions(data as DataTransfer)?.mentions[0]?.type, WorkspaceMention.name);
+		await waitFor(() =>
+			assert.equal(document.querySelector(`[data-coding-item='${P3}']`)?.hasAttribute("data-coding-dragging"), true),
+		);
+
+		fireEvent(boardItem, dragEvent("dragover", data, 5));
+		await waitFor(() => assert.equal(boardItem.dataset.codingDrop, "before"));
+		assert.equal(data.dropEffect, "move");
+
+		fireEvent(boardItem, dragEvent("drop", data, 5));
+		await waitFor(() => assert.deepEqual(directItemIdsInLevel(PI), [P3, board, LOOSE, home]));
+		// Expanded child session inside P3 stays mounted intact.
+		assert.ok(document.querySelector(`[data-coding-row='${DEPLOY_FIX}']`) !== null);
+		assert.equal(boardItem.dataset.codingDrop, undefined);
+
+		await waitFor(() => assert.equal(topLevelOrderWrites().length, 1));
+		assert.deepEqual(topLevelOrderWrites(), [
+			{ version: 1, value: { [PI]: [P3, board, TOP_LEVEL_SESSIONS_SLOT, home] } },
+		]);
+		assert.deepEqual(page.errors, []);
+	});
+
+	it("restores saved TopLevelOrder on load and ignores child session drags on top-level items", async () => {
+		const board = ids.thing("th-board");
+		const home = ids.workspace("ws-home");
+		page = await codingStandIns(
+			{
+				address: at([PI, P3]),
+				viewport: DESKTOP,
+				builtIns: ["markdown-documents"],
+				kinds: [DocumentKind],
+				thingsInPi: [{ thing: board, kind: DocumentKind.name, name: "Kanban board" }],
+				inPi: [{ workspace: home, kind: Project.name, name: "Home", children: [] }],
+				preferences: [[TopLevelOrder, { [PI]: [home, P3, board, TOP_LEVEL_SESSIONS_SLOT] }]],
+			},
+			context,
+		);
+		await present(`[data-coding-thing='${board}']`);
+		await present(`[data-coding-row='${home}']`);
+		assert.deepEqual(directItemIdsInLevel(PI), [home, P3, board, LOOSE]);
+
+		// Dragging a session inside P3 onto Home does not trigger top-level drop indicator or preference writes.
+		const childSessionLink = await present(`[data-coding-row='${DEPLOY_FIX}']`);
+		const homeItem = await present(`[data-coding-item='${home}']`);
+		stubRect(homeItem);
+		const data = dragData();
+		fireEvent(childSessionLink, dragEvent("dragstart", data));
+		fireEvent(homeItem, dragEvent("dragover", data, 5));
+		assert.equal(homeItem.dataset.codingDrop, undefined);
+		fireEvent(homeItem, dragEvent("drop", data, 5));
+		assert.deepEqual(topLevelOrderWrites(), []);
+		assert.deepEqual(page.errors, []);
+	});
+
+	it("reorders top-level content things and places from the row menu (Move up / Move down) on phone", async () => {
+		const board = ids.thing("th-board");
+		const home = ids.workspace("ws-home");
+		page = await codingStandIns(
+			{
+				address: at([PI, P3]),
+				viewport: PHONE,
+				builtIns: ["markdown-documents"],
+				kinds: [DocumentKind],
+				thingsInPi: [{ thing: board, kind: DocumentKind.name, name: "Kanban board" }],
+				inPi: [{ workspace: home, kind: Project.name, name: "Home", children: [] }],
+			},
+			context,
+		);
+		await page.user.click(await present("[data-coding-rail-open]"));
+		await present(`[data-coding-thing='${board}']`);
+		await present(`[data-coding-row='${home}']`);
+		assert.deepEqual(directItemIdsInLevel(PI), [board, LOOSE, home, P3]);
+
+		// Top item (content thing) offers Move down, not Move up.
+		await page.user.click(await present(`[data-coding-item='${board}'] [data-coding-more]`));
+		const moveDown = await present("[data-coding-menu-sheet] [data-coding-action='pi.coding.move-down']");
+		assert.equal(document.querySelector("[data-coding-menu-sheet] [data-coding-action='pi.coding.move-up']"), null);
+		await page.user.click(moveDown);
+
+		await waitFor(() => assert.deepEqual(directItemIdsInLevel(PI), [LOOSE, home, board, P3]));
+		await waitFor(() => assert.equal(topLevelOrderWrites().length, 1));
+		assert.deepEqual(topLevelOrderWrites(), [
+			{ version: 1, value: { [PI]: [TOP_LEVEL_SESSIONS_SLOT, home, board, P3] } },
+		]);
 		assert.deepEqual(page.errors, []);
 	});
 });

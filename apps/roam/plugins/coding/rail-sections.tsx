@@ -35,23 +35,26 @@ import {
 	useWorkspace,
 	VisibilityOffIcon,
 } from "@earendil-works/pi-roam/v1/web";
+import { usePreference } from "@earendil-works/pi-roam/v1/web/preferences";
 import { TimeAgo } from "@earendil-works/pi-roam/v1/web/sessions";
 import {
 	type ComponentType,
 	type CSSProperties,
 	createContext,
+	Fragment,
 	memo,
 	type ReactNode,
 	type RefObject,
 	useContext,
 	useId,
+	useLayoutEffect,
 	useMemo,
 	useRef,
 	useState,
 } from "react";
 import { type RailRow, RailRowView } from "./contract.web.ts";
 import { messages } from "./messages.ts";
-import { PinnedOrder, SessionOrder } from "./pins.ts";
+import { PinnedOrder, SessionOrder, TopLevelOrder } from "./pins.ts";
 import styles from "./rail.module.css";
 import { APP_SCREEN } from "./rail-data.tsx";
 import { type RailFold, useRailFold } from "./rail-folds.ts";
@@ -69,18 +72,30 @@ import {
 	type ThingGroup,
 	type ThingRow,
 } from "./rail-model.ts";
-import { applyPendingOrder, type OrderEntry, orderOf } from "./rail-order.ts";
+import {
+	applyPendingOrder,
+	type OrderEntry,
+	orderOf,
+	sortTopLevelItems,
+	TOP_LEVEL_SESSIONS_SLOT,
+} from "./rail-order.ts";
 import {
 	levelScope,
 	pinnedLevelScope,
 	type ReorderScope,
 	SessionMoveProvider,
+	type TopLevelReorderState,
+	topLevelScope,
 	usePendingOrder,
+	usePendingTopLevelOrder,
 	useReconcileOrder,
+	useReconcileTopLevelOrder,
 	useReorderStore,
 	useRowDragState,
 	useSessionDragHandlers,
 	useSessionMoveCalls,
+	useTopLevelDragHandlers,
+	useTopLevelMoveCalls,
 } from "./rail-reorder.tsx";
 
 /** The tree from the rail's root, with Archive after its places. */
@@ -505,34 +520,47 @@ const LevelView = memo(function LevelView({
 		})),
 	];
 	const things = held.present && model.thingsShown !== "none";
+	const isRoot = level.workspace === model.root;
 	return (
 		<SideNavigation.Root className={styles.level} data-coding-level={level.workspace}>
-			<SideNavigation.List
-				onDragLeave={(event) => {
-					if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
-						store?.leaveScope(pinnedScope);
-						store?.leaveScope(unpinnedScope);
-					}
-				}}
-			>
-				{things ? <ContentItems held={held} model={model} /> : null}
-				{sessionItems.map((item) => (
-					<SessionWorkspaceItem
-						canMoveDown={item.canMoveDown}
-						canMoveUp={item.canMoveUp}
-						canReorder={item.canReorder}
-						entriesRef={item.entriesRef}
-						key={rowKey(item.row)}
-						model={model}
-						pinned={item.pinned}
-						row={item.row}
-						scope={item.scope}
-					/>
-				))}
-				{level.places.map((row) => (
-					<WorkspaceItem key={rowKey(row)} model={model} row={row} />
-				))}
-			</SideNavigation.List>
+			{isRoot ? (
+				<RootLevelList
+					held={held}
+					level={level}
+					model={model}
+					pinnedScope={pinnedScope}
+					sessionItems={sessionItems}
+					things={things}
+					unpinnedScope={unpinnedScope}
+				/>
+			) : (
+				<SideNavigation.List
+					onDragLeave={(event) => {
+						if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+							store?.leaveScope(pinnedScope);
+							store?.leaveScope(unpinnedScope);
+						}
+					}}
+				>
+					{things ? <ContentItems held={held} model={model} /> : null}
+					{sessionItems.map((item) => (
+						<SessionWorkspaceItem
+							canMoveDown={item.canMoveDown}
+							canMoveUp={item.canMoveUp}
+							canReorder={item.canReorder}
+							entriesRef={item.entriesRef}
+							key={rowKey(item.row)}
+							model={model}
+							pinned={item.pinned}
+							row={item.row}
+							scope={item.scope}
+						/>
+					))}
+					{level.places.map((row) => (
+						<WorkspaceItem key={rowKey(row)} model={model} row={row} />
+					))}
+				</SideNavigation.List>
+			)}
 			{children}
 			{things ? (
 				<LevelFoot held={held} level={level} model={model} />
@@ -542,6 +570,171 @@ const LevelView = memo(function LevelView({
 		</SideNavigation.Root>
 	);
 });
+
+type SessionItemSpec = {
+	readonly row: WorkspaceRailRow;
+	readonly pinned: boolean;
+	readonly scope: ReorderScope;
+	readonly entriesRef: RefObject<readonly OrderEntry[]>;
+	readonly canReorder: boolean;
+	readonly canMoveUp: boolean;
+	readonly canMoveDown: boolean;
+};
+
+type RootLevelListProps = {
+	readonly held: HeldLevel;
+	readonly level: LevelModel;
+	readonly model: RailModel;
+	readonly things: boolean;
+	readonly pinnedScope: ReorderScope;
+	readonly unpinnedScope: ReorderScope;
+	readonly sessionItems: readonly SessionItemSpec[];
+};
+
+const NO_CONTENT: readonly ThingRow[] = [];
+
+/**
+ * Reads `held`'s content things and hands them up to `RootLevelList` while `things` is enabled, keeping
+ * `RootLevelList` itself mounted as one stable tree when `held.present` or `thingsShown` changes.
+ */
+function RootContentCollector({
+	held,
+	model,
+	onContent,
+}: {
+	readonly held: HeldLevel;
+	readonly model: RailModel;
+	readonly onContent: (content: readonly ThingRow[]) => void;
+}) {
+	const levelThings = useLevelThings(held, model);
+	const content = levelThings.kind === "ready" ? levelThings.content : NO_CONTENT;
+	useLayoutEffect(() => {
+		onContent(content);
+	}, [content, onContent]);
+	return null;
+}
+
+type TopLevelEntry =
+	| { readonly kind: "thing"; readonly id: string; readonly row: ThingRow }
+	| { readonly kind: "place"; readonly id: string; readonly row: RailRow }
+	| { readonly kind: "sessions"; readonly id: typeof TOP_LEVEL_SESSIONS_SLOT };
+
+/**
+ * Renders the root level's top-level content things and places in a single user-reorderable list (drag-and-drop and
+ * menu Move up / Move down), persisting order per root via `TopLevelOrder`.
+ */
+function RootLevelList({ held, level, model, things, pinnedScope, unpinnedScope, sessionItems }: RootLevelListProps) {
+	const root = level.workspace;
+	const topScope = topLevelScope(root);
+	const store = useReorderStore();
+	const [storedOrders] = usePreference(TopLevelOrder);
+	const savedOrder = storedOrders[root];
+	const pendingTop = usePendingTopLevelOrder(root);
+	useReconcileTopLevelOrder(root, savedOrder);
+	const effectiveOrder = pendingTop ?? savedOrder;
+	const [collectedContent, setCollectedContent] = useState<readonly ThingRow[]>(NO_CONTENT);
+	const content = things ? collectedContent : NO_CONTENT;
+
+	const hasSessions = sessionItems.length > 0;
+	const defaultEntries = useMemo<readonly TopLevelEntry[]>(() => {
+		const entries: TopLevelEntry[] = content.map((row) => ({ kind: "thing", id: row.thing, row }));
+		if (hasSessions) entries.push({ kind: "sessions", id: TOP_LEVEL_SESSIONS_SLOT });
+		for (const row of level.places) entries.push({ kind: "place", id: rowKey(row), row });
+		return entries;
+	}, [content, hasSessions, level.places]);
+
+	const orderedEntries = useMemo(
+		() => sortTopLevelItems(defaultEntries, effectiveOrder),
+		[defaultEntries, effectiveOrder],
+	);
+
+	const { currentSequence, draggableIds, draggableIndex } = useMemo(() => {
+		const currentSequence: string[] = [];
+		const draggableIds: string[] = [];
+		const draggableIndex = new Map<string, number>();
+		for (const entry of orderedEntries) {
+			currentSequence.push(entry.id);
+			if (entry.kind !== "sessions") {
+				draggableIndex.set(entry.id, draggableIds.length);
+				draggableIds.push(entry.id);
+			}
+		}
+		return { currentSequence, draggableIds, draggableIndex };
+	}, [orderedEntries]);
+
+	const stateRef = useRef<TopLevelReorderState>({
+		savedOrder: effectiveOrder,
+		currentSequence,
+		draggableIds,
+	});
+	stateRef.current = { savedOrder: effectiveOrder, currentSequence, draggableIds };
+	const canReorderTop = draggableIds.length > 1;
+
+	return (
+		<SideNavigation.List
+			data-coding-top-list={root}
+			onDragLeave={(event) => {
+				if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+					store?.leaveScope(pinnedScope);
+					store?.leaveScope(unpinnedScope);
+					store?.leaveScope(topScope);
+				}
+			}}
+		>
+			{things ? <RootContentCollector held={held} model={model} onContent={setCollectedContent} /> : null}
+			{orderedEntries.map((entry) => {
+				if (entry.kind === "sessions") {
+					return (
+						<Fragment key={TOP_LEVEL_SESSIONS_SLOT}>
+							{sessionItems.map((item) => (
+								<SessionWorkspaceItem
+									canMoveDown={item.canMoveDown}
+									canMoveUp={item.canMoveUp}
+									canReorder={item.canReorder}
+									entriesRef={item.entriesRef}
+									key={rowKey(item.row)}
+									model={model}
+									pinned={item.pinned}
+									row={item.row}
+									scope={item.scope}
+								/>
+							))}
+						</Fragment>
+					);
+				}
+				const idx = draggableIndex.get(entry.id) ?? -1;
+				const canMoveUp = canReorderTop && idx > 0;
+				const canMoveDown = canReorderTop && idx >= 0 && idx < draggableIds.length - 1;
+				if (entry.kind === "thing") {
+					return (
+						<TopLevelThingItem
+							canMoveDown={canMoveDown}
+							canMoveUp={canMoveUp}
+							canReorder={canReorderTop}
+							key={entry.row.thing}
+							model={model}
+							root={root}
+							row={entry.row}
+							stateRef={stateRef}
+						/>
+					);
+				}
+				return (
+					<TopLevelWorkspaceItem
+						canMoveDown={canMoveDown}
+						canMoveUp={canMoveUp}
+						canReorder={canReorderTop}
+						key={rowKey(entry.row)}
+						model={model}
+						root={root}
+						row={entry.row}
+						stateRef={stateRef}
+					/>
+				);
+			})}
+		</SideNavigation.List>
+	);
+}
 
 /**
  * A present level's things as the model groups them from what the level source holds (its listing, the kinds' data):
@@ -678,6 +871,87 @@ const SessionWorkspaceItem = memo(function SessionWorkspaceItem({
 				<RailRowView model={model} row={row} />
 			</SessionMoveProvider>
 			<Below model={model} row={row} />
+		</SideNavigation.Item>
+	);
+});
+
+/**
+ * A top-level place item: supports manual drag-and-drop and menu reordering among all top-level items at the root.
+ * `SessionMoveProvider` wraps only `RailRowView` (never `Below`) so nested child rows do not inherit root move calls.
+ */
+const TopLevelWorkspaceItem = memo(function TopLevelWorkspaceItem({
+	row,
+	model,
+	root,
+	stateRef,
+	canReorder,
+	canMoveUp,
+	canMoveDown,
+}: {
+	readonly row: RailRow;
+	readonly model: RailModel;
+	readonly root: WorkspaceId;
+	readonly stateRef: RefObject<TopLevelReorderState>;
+	readonly canReorder: boolean;
+	readonly canMoveUp: boolean;
+	readonly canMoveDown: boolean;
+}) {
+	const id = rowKey(row);
+	const scope = topLevelScope(root);
+	const dragState = useRowDragState(scope, id, canReorder);
+	const handlers = useTopLevelDragHandlers(root, id, stateRef, canReorder);
+	const move = useTopLevelMoveCalls(root, id, stateRef, canMoveUp, canMoveDown);
+	const session = row.kind === "workspace" && row.workspaceKind === SessionWorkspace.name;
+	return (
+		<SideNavigation.Item
+			className={canReorder ? styles.reorderItem : undefined}
+			data-coding-dragging={dragState === "dragging" ? "" : undefined}
+			data-coding-drop={dragState === "before" || dragState === "after" ? dragState : undefined}
+			data-coding-item={id}
+			data-coding-item-of={session ? "session" : "place"}
+			{...handlers}
+		>
+			<SessionMoveProvider value={move}>
+				<RailRowView model={model} row={row} />
+			</SessionMoveProvider>
+			{row.kind === "workspace" ? <Below model={model} row={row} /> : null}
+		</SideNavigation.Item>
+	);
+});
+
+/** A top-level content thing item: supports manual drag-and-drop and menu reordering among all top-level items. */
+const TopLevelThingItem = memo(function TopLevelThingItem({
+	row,
+	model,
+	root,
+	stateRef,
+	canReorder,
+	canMoveUp,
+	canMoveDown,
+}: {
+	readonly row: ThingRow;
+	readonly model: RailModel;
+	readonly root: WorkspaceId;
+	readonly stateRef: RefObject<TopLevelReorderState>;
+	readonly canReorder: boolean;
+	readonly canMoveUp: boolean;
+	readonly canMoveDown: boolean;
+}) {
+	const scope = topLevelScope(root);
+	const dragState = useRowDragState(scope, row.thing, canReorder);
+	const handlers = useTopLevelDragHandlers(root, row.thing, stateRef, canReorder);
+	const move = useTopLevelMoveCalls(root, row.thing, stateRef, canMoveUp, canMoveDown);
+	return (
+		<SideNavigation.Item
+			className={canReorder ? styles.reorderItem : undefined}
+			data-coding-dragging={dragState === "dragging" ? "" : undefined}
+			data-coding-drop={dragState === "before" || dragState === "after" ? dragState : undefined}
+			data-coding-item={row.thing}
+			{...handlers}
+		>
+			<SessionMoveProvider value={move}>
+				<RailRowView model={model} row={row} />
+			</SessionMoveProvider>
 		</SideNavigation.Item>
 	);
 });

@@ -1,10 +1,12 @@
-// Manual drag-and-drop and menu reordering for sessions in the coding rail (each container's pinned sessions and
-// unpinned sessions independently). Dragging keeps the row's mention/URL payload intact so dropping onto a composer
-// still inserts a mention chip, while dropping onto a sibling session in the same group reorders it. Marks are written
-// lazily through `MyMarks` only when a reorder runs (no hold opened at rest), with per-scope optimistic ordering so
-// the dropped row moves without waiting for a server round-trip or re-rendering other levels.
+// Manual drag-and-drop and menu reordering in the coding rail:
+// - Sessions within each container's pinned and unpinned groups (persisted lazily through `MyMarks` via `PinnedOrder`
+//   and `SessionOrder`).
+// - Top-level rail items (root content things and places, persisted lazily through `MyPreferences` via `TopLevelOrder`).
+// Dragging keeps each row's mention/URL payload intact so dropping onto a composer still inserts a mention chip, while
+// dropping onto a sibling in the same scope reorders it with instant optimistic updates and per-row subscriptions.
 
 import { MyMarks, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { MyPreferences, readPreferenceValue } from "@earendil-works/pi-roam/v1/preferences";
 import { namedContext, useAction, useHeld } from "@earendil-works/pi-roam/v1/web";
 import {
 	createContext,
@@ -19,13 +21,20 @@ import {
 	useState,
 	useSyncExternalStore,
 } from "react";
-import { PinnedOrder, SessionOrder } from "./pins.ts";
+import { PinnedOrder, SessionOrder, type StoredTopLevelOrder, TopLevelOrder } from "./pins.ts";
 import { codingPlugin } from "./plugin.ts";
 import type { ReorderCalls } from "./rail-model.ts";
-import { type DropEdge, dropTargetIndex, type OrderEntry, type OrderWrite, planReorder } from "./rail-order.ts";
+import {
+	type DropEdge,
+	dropTargetIndex,
+	type OrderEntry,
+	type OrderWrite,
+	planReorder,
+	planTopLevelReorder,
+} from "./rail-order.ts";
 
-/** Identifies a reorderable session group within a container: either its pinned sessions or its unpinned sessions. */
-export type ReorderScope = `pinned:${WorkspaceId}` | `level:${WorkspaceId}`;
+/** Identifies a reorderable group in the rail: a level's pinned/unpinned sessions or the root's top-level items. */
+export type ReorderScope = `pinned:${WorkspaceId}` | `level:${WorkspaceId}` | `top:${WorkspaceId}`;
 
 /** Level `workspace`'s pinned session reorder scope. */
 export function pinnedLevelScope(workspace: WorkspaceId): ReorderScope {
@@ -37,17 +46,35 @@ export function levelScope(workspace: WorkspaceId): ReorderScope {
 	return `level:${workspace}`;
 }
 
-/** Drag state of a single session row within its scope. */
+/** Root `workspace`'s top-level item reorder scope (content things and places). */
+export function topLevelScope(workspace: WorkspaceId): ReorderScope {
+	return `top:${workspace}`;
+}
+
+/** Snapshot of a root level's top-level items used at drag/menu time to plan a reorder. */
+export type TopLevelReorderState = {
+	readonly savedOrder: readonly string[] | undefined;
+	readonly currentSequence: readonly string[];
+	readonly draggableIds: readonly string[];
+};
+
+/** Drag state of a single row within its scope. */
 export type RowDragState = "dragging" | DropEdge | undefined;
 
 /** Custom MIME type identifying an in-rail session reorder drag alongside the row's mention data. */
 const SESSION_DRAG_TYPE = "application/x-pi-coding-session";
 
-/** Fallback clear timeout after a write batch resolves, in case a row leaves or stand-ins don't push live marks. */
+/** Custom MIME type identifying an in-rail top-level item reorder drag alongside the row's mention data. */
+const TOP_LEVEL_DRAG_TYPE = "application/x-pi-coding-top-level";
+
+/** Fallback clear timeout after a write batch resolves, in case a row leaves or stand-ins don't push live state. */
 const SETTLE_CLEAR_MS = 1_500;
 
 /** Only the setter is needed while writing marks. */
 const NO_READ = [] as const;
+
+/** Current value read before merging a root's updated top-level order into `MyPreferences`. */
+const PREF_CURRENT = ["current"] as const;
 
 type PendingScope = {
 	readonly generation: number;
@@ -64,20 +91,36 @@ type ReorderJob = {
 	readonly writes: readonly OrderWrite[];
 };
 
+type PendingTopLevel = {
+	readonly generation: number;
+	readonly order: readonly string[];
+	settled: boolean;
+	timer: ReturnType<typeof setTimeout> | undefined;
+};
+
+type TopLevelJob = {
+	readonly root: WorkspaceId;
+	readonly generation: number;
+	readonly order: readonly string[];
+};
+
 /**
- * Per-rail store for drag indicators, optimistic order overrides, and queued `MyMarks` writes.
+ * Per-rail store for drag indicators, optimistic order overrides, and queued persistence writes.
  * Subscribers are scoped per list (pending order) and per row (drag/drop indicator), so dragging or dropping in one
  * level never re-renders other levels or unaffected rows.
  */
 export class RailReorderStore {
 	readonly #pending = new Map<ReorderScope, PendingScope>();
+	readonly #pendingTop = new Map<WorkspaceId, PendingTopLevel>();
 	readonly #scopeListeners = new Map<ReorderScope, Set<() => void>>();
 	readonly #rowListeners = new Map<string, Set<() => void>>();
 	readonly #queueListeners = new Set<() => void>();
+	readonly #topQueueListeners = new Set<() => void>();
 	readonly #queue: ReorderJob[] = [];
+	readonly #topQueue: TopLevelJob[] = [];
 	#generation = 0;
-	#drag: { readonly scope: ReorderScope; readonly session: WorkspaceId } | undefined;
-	#indicator: { readonly scope: ReorderScope; readonly target: WorkspaceId; readonly edge: DropEdge } | undefined;
+	#drag: { readonly scope: ReorderScope; readonly item: string } | undefined;
+	#indicator: { readonly scope: ReorderScope; readonly target: string; readonly edge: DropEdge } | undefined;
 
 	readonly subscribeScope = (scope: ReorderScope, listener: () => void): (() => void) => {
 		let set = this.#scopeListeners.get(scope);
@@ -95,8 +138,10 @@ export class RailReorderStore {
 	readonly pendingOf = (scope: ReorderScope): ReadonlyMap<WorkspaceId, number> | undefined =>
 		this.#pending.get(scope)?.values;
 
-	readonly subscribeRow = (scope: ReorderScope, session: WorkspaceId, listener: () => void): (() => void) => {
-		const key = rowKey(scope, session);
+	readonly pendingTopOf = (root: WorkspaceId): readonly string[] | undefined => this.#pendingTop.get(root)?.order;
+
+	readonly subscribeRow = (scope: ReorderScope, item: string, listener: () => void): (() => void) => {
+		const key = rowKey(scope, item);
 		let set = this.#rowListeners.get(key);
 		if (set === undefined) {
 			set = new Set();
@@ -109,9 +154,9 @@ export class RailReorderStore {
 		};
 	};
 
-	readonly rowState = (scope: ReorderScope, session: WorkspaceId): RowDragState => {
-		if (this.#drag?.scope === scope && this.#drag.session === session) return "dragging";
-		if (this.#indicator?.scope === scope && this.#indicator.target === session) return this.#indicator.edge;
+	readonly rowState = (scope: ReorderScope, item: string): RowDragState => {
+		if (this.#drag?.scope === scope && this.#drag.item === item) return "dragging";
+		if (this.#indicator?.scope === scope && this.#indicator.target === item) return this.#indicator.edge;
 		return undefined;
 	};
 
@@ -122,26 +167,33 @@ export class RailReorderStore {
 
 	readonly hasWork = (): boolean => this.#queue.length > 0;
 
-	/** Whether a session from `scope` is currently being dragged. */
+	readonly subscribeTopQueue = (listener: () => void): (() => void) => {
+		this.#topQueueListeners.add(listener);
+		return () => this.#topQueueListeners.delete(listener);
+	};
+
+	readonly hasTopWork = (): boolean => this.#topQueue.length > 0;
+
+	/** Whether an item from `scope` is currently being dragged. */
 	isDraggingScope(scope: ReorderScope): boolean {
 		return this.#drag?.scope === scope;
 	}
 
-	/** Starts dragging `session` within `scope`. */
-	startDrag(scope: ReorderScope, session: WorkspaceId): void {
+	/** Starts dragging `item` within `scope`. */
+	startDrag(scope: ReorderScope, item: string): void {
 		const prevDrag = this.#drag;
 		const prevInd = this.#indicator;
-		this.#drag = { scope, session };
+		this.#drag = { scope, item };
 		this.#indicator = undefined;
-		if (prevDrag !== undefined) this.#notifyRow(prevDrag.scope, prevDrag.session);
+		if (prevDrag !== undefined) this.#notifyRow(prevDrag.scope, prevDrag.item);
 		if (prevInd !== undefined) this.#notifyRow(prevInd.scope, prevInd.target);
-		this.#notifyRow(scope, session);
+		this.#notifyRow(scope, item);
 	}
 
 	/** Updates the drop indicator while hovering `target`'s `edge` within `scope`. */
-	overRow(scope: ReorderScope, target: WorkspaceId, edge: DropEdge, ids: readonly WorkspaceId[]): boolean {
+	overRow(scope: ReorderScope, target: string, edge: DropEdge, ids: readonly string[]): boolean {
 		if (this.#drag?.scope !== scope) return false;
-		const valid = dropTargetIndex(ids, this.#drag.session, target, edge) !== undefined;
+		const valid = dropTargetIndex(ids, this.#drag.item, target, edge) !== undefined;
 		const next = valid ? { scope, target, edge } : undefined;
 		if (
 			this.#indicator?.scope === next?.scope &&
@@ -171,13 +223,13 @@ export class RailReorderStore {
 		const prevInd = this.#indicator;
 		this.#drag = undefined;
 		this.#indicator = undefined;
-		if (prevDrag !== undefined) this.#notifyRow(prevDrag.scope, prevDrag.session);
+		if (prevDrag !== undefined) this.#notifyRow(prevDrag.scope, prevDrag.item);
 		if (prevInd !== undefined) this.#notifyRow(prevInd.scope, prevInd.target);
 	}
 
 	/** Drops the dragged session onto `target`'s `edge` within `scope` and persists the resulting order. */
 	dropOn(scope: ReorderScope, entries: readonly OrderEntry[], target: WorkspaceId, edge: DropEdge): void {
-		const dragged = this.#drag?.scope === scope ? this.#drag.session : undefined;
+		const dragged = this.#drag?.scope === scope ? (this.#drag.item as WorkspaceId) : undefined;
 		this.endDrag();
 		if (dragged === undefined) return;
 		const to = dropTargetIndex(
@@ -187,6 +239,16 @@ export class RailReorderStore {
 			edge,
 		);
 		if (to !== undefined) this.reorder(scope, entries, dragged, to);
+	}
+
+	/** Drops the dragged top-level item onto `target`'s `edge` within `root` and persists the resulting order. */
+	dropTopLevel(root: WorkspaceId, state: TopLevelReorderState, target: string, edge: DropEdge): void {
+		const scope = topLevelScope(root);
+		const dragged = this.#drag?.scope === scope ? this.#drag.item : undefined;
+		this.endDrag();
+		if (dragged === undefined) return;
+		const to = dropTargetIndex(state.draggableIds, dragged, target, edge);
+		if (to !== undefined) this.reorderTopLevel(root, state, dragged, to);
 	}
 
 	/** Moves `movedId` to `targetIndex` within `scope`, updating optimistically and queuing `MyMarks` writes. */
@@ -221,10 +283,39 @@ export class RailReorderStore {
 		this.#notifyQueue();
 	}
 
-	/** Pops the next write job, or `undefined` when idle. */
+	/** Moves top-level item `movedId` to `targetIndex` within `root`, updating optimistically and queuing a preference write. */
+	reorderTopLevel(root: WorkspaceId, state: TopLevelReorderState, movedId: string, targetIndex: number): void {
+		const order = planTopLevelReorder(
+			state.savedOrder,
+			state.currentSequence,
+			state.draggableIds,
+			movedId,
+			targetIndex,
+		);
+		if (order === undefined) return;
+		const prev = this.#pendingTop.get(root);
+		if (prev?.timer !== undefined) clearTimeout(prev.timer);
+		const generation = ++this.#generation;
+		this.#pendingTop.set(root, { generation, order, settled: false, timer: undefined });
+		this.#notifyScope(topLevelScope(root));
+
+		const queuedIndex = this.#topQueue.findIndex((job) => job.root === root);
+		if (queuedIndex !== -1) this.#topQueue[queuedIndex] = { root, generation, order };
+		else this.#topQueue.push({ root, generation, order });
+		this.#notifyTopQueue();
+	}
+
+	/** Pops the next mark write job, or `undefined` when idle. */
 	shiftJob(): ReorderJob | undefined {
 		const job = this.#queue.shift();
 		if (job !== undefined) this.#notifyQueue();
+		return job;
+	}
+
+	/** Pops the next top-level preference write job, or `undefined` when idle. */
+	shiftTopJob(): TopLevelJob | undefined {
+		const job = this.#topQueue.shift();
+		if (job !== undefined) this.#notifyTopQueue();
 		return job;
 	}
 
@@ -241,6 +332,19 @@ export class RailReorderStore {
 		}, SETTLE_CLEAR_MS);
 	}
 
+	/** Marks a top-level order write settled; clears its optimistic overlay once the live preference catches up. */
+	markTopSettled(root: WorkspaceId, generation: number): void {
+		const current = this.#pendingTop.get(root);
+		if (current === undefined || current.generation !== generation) return;
+		current.settled = true;
+		current.timer = setTimeout(() => {
+			const latest = this.#pendingTop.get(root);
+			if (latest === undefined || latest.generation !== generation) return;
+			this.#pendingTop.delete(root);
+			this.#notifyScope(topLevelScope(root));
+		}, SETTLE_CLEAR_MS);
+	}
+
 	/** Rolls back an optimistic overlay when its write fails or `MyMarks` is unavailable. */
 	markFailed(scope: ReorderScope, generation: number): void {
 		const current = this.#pending.get(scope);
@@ -250,13 +354,31 @@ export class RailReorderStore {
 		this.#notifyScope(scope);
 	}
 
-	/** Clears every queued job as failed (used when `MyMarks` itself cannot be held). */
+	/** Rolls back an optimistic top-level overlay when its write fails or `MyPreferences` is unavailable. */
+	markTopFailed(root: WorkspaceId, generation: number): void {
+		const current = this.#pendingTop.get(root);
+		if (current === undefined || current.generation !== generation) return;
+		if (current.timer !== undefined) clearTimeout(current.timer);
+		this.#pendingTop.delete(root);
+		this.#notifyScope(topLevelScope(root));
+	}
+
+	/** Clears every queued mark job as failed (used when `MyMarks` itself cannot be held). */
 	failAll(): void {
 		while (this.#queue.length > 0) {
 			const job = this.#queue.shift()!;
 			this.markFailed(job.scope, job.generation);
 		}
 		this.#notifyQueue();
+	}
+
+	/** Clears every queued top-level job as failed (used when `MyPreferences` itself cannot be held). */
+	failAllTop(): void {
+		while (this.#topQueue.length > 0) {
+			const job = this.#topQueue.shift()!;
+			this.markTopFailed(job.root, job.generation);
+		}
+		this.#notifyTopQueue();
 	}
 
 	/** Clears an optimistic overlay as soon as the live rows reflect every written rank. */
@@ -273,13 +395,30 @@ export class RailReorderStore {
 		this.#notifyScope(scope);
 	}
 
+	/** Clears a top-level optimistic overlay as soon as the live preference reflects the written order. */
+	reconcileTopLevel(root: WorkspaceId, liveOrder: readonly string[] | undefined): void {
+		const current = this.#pendingTop.get(root);
+		if (current === undefined || liveOrder === undefined) return;
+		if (liveOrder.length !== current.order.length || liveOrder.some((id, idx) => id !== current.order[idx])) {
+			return;
+		}
+		if (current.timer !== undefined) clearTimeout(current.timer);
+		this.#pendingTop.delete(root);
+		this.#notifyScope(topLevelScope(root));
+	}
+
 	/** Clears all timers on unmount. */
 	dispose(): void {
 		for (const entry of this.#pending.values()) {
 			if (entry.timer !== undefined) clearTimeout(entry.timer);
 		}
+		for (const entry of this.#pendingTop.values()) {
+			if (entry.timer !== undefined) clearTimeout(entry.timer);
+		}
 		this.#pending.clear();
+		this.#pendingTop.clear();
 		this.#queue.length = 0;
+		this.#topQueue.length = 0;
 	}
 
 	#notifyScope(scope: ReorderScope): void {
@@ -288,8 +427,8 @@ export class RailReorderStore {
 		for (const listener of listeners) listener();
 	}
 
-	#notifyRow(scope: ReorderScope, session: WorkspaceId): void {
-		const listeners = this.#rowListeners.get(rowKey(scope, session));
+	#notifyRow(scope: ReorderScope, item: string): void {
+		const listeners = this.#rowListeners.get(rowKey(scope, item));
 		if (listeners === undefined) return;
 		for (const listener of listeners) listener();
 	}
@@ -297,10 +436,14 @@ export class RailReorderStore {
 	#notifyQueue(): void {
 		for (const listener of this.#queueListeners) listener();
 	}
+
+	#notifyTopQueue(): void {
+		for (const listener of this.#topQueueListeners) listener();
+	}
 }
 
-function rowKey(scope: ReorderScope, session: WorkspaceId): string {
-	return `${scope}\0${session}`;
+function rowKey(scope: ReorderScope, item: string): string {
+	return `${scope}\0${item}`;
 }
 
 const ReorderStoreContext = namedContext<RailReorderStore | undefined>(
@@ -308,19 +451,20 @@ const ReorderStoreContext = namedContext<RailReorderStore | undefined>(
 	undefined,
 );
 
-/** Provides the rail's reorder store and lazily writes queued order marks through `MyMarks`. */
+/** Provides the rail's reorder store and lazily writes queued order marks and preferences. */
 export function RailReorderProvider({ children }: { readonly children: ReactNode }) {
 	const [store] = useState(() => new RailReorderStore());
 	useEffect(() => () => store.dispose(), [store]);
 	return (
 		<ReorderStoreContext value={store}>
 			<ReorderWriter store={store} />
+			<TopLevelOrderWriter store={store} />
 			{children}
 		</ReorderStoreContext>
 	);
 }
 
-/** Acquires `MyMarks` only while reorder writes are queued and flushes each batch in order. */
+/** Acquires `MyMarks` only while session reorder writes are queued and flushes each batch in order. */
 function ReorderWriter({ store }: { readonly store: RailReorderStore }) {
 	const [writing, setWriting] = useState(false);
 	const hasQueued = useSyncExternalStore(store.subscribeQueue, store.hasWork);
@@ -358,6 +502,42 @@ function ReorderWriter({ store }: { readonly store: RailReorderStore }) {
 	return null;
 }
 
+/** Acquires `MyPreferences` only while top-level reorder writes are queued and persists each order update. */
+function TopLevelOrderWriter({ store }: { readonly store: RailReorderStore }) {
+	const [writing, setWriting] = useState(false);
+	const hasQueued = useSyncExternalStore(store.subscribeTopQueue, store.hasTopWork);
+	const active = hasQueued || writing;
+	const hold = useHeld(MyPreferences, active ? { key: TopLevelOrder.name } : undefined, PREF_CURRENT);
+	const held = hold.kind === "ready" ? hold.held : undefined;
+	const { overlap } = useAction(held);
+	const busy = useRef(false);
+
+	useEffect(() => {
+		if (!hasQueued || writing || busy.current) return;
+		if (hold.kind === "failed" || hold.kind === "unavailable") {
+			store.failAllTop();
+			return;
+		}
+		if (held === undefined) return;
+		const job = store.shiftTopJob();
+		if (job === undefined) return;
+		busy.current = true;
+		setWriting(true);
+		const existing = readPreferenceValue(TopLevelOrder, held.data.current);
+		const next: StoredTopLevelOrder = { ...existing, [job.root]: [...job.order] };
+		void overlap(async (ctx) => {
+			await held.plain.set({ version: TopLevelOrder.version, value: next }, ctx);
+		}).then((reply) => {
+			busy.current = false;
+			if (reply.kind === "done") store.markTopSettled(job.root, job.generation);
+			else store.markTopFailed(job.root, job.generation);
+			setWriting(false);
+		});
+	}, [hasQueued, writing, hold.kind, held, overlap, store]);
+
+	return null;
+}
+
 /** Returns the rail's reorder store, or `undefined` outside the coding rail. */
 export function useReorderStore(): RailReorderStore | undefined {
 	return useContext(ReorderStoreContext);
@@ -380,6 +560,21 @@ export function usePendingOrder(scope: ReorderScope): ReadonlyMap<WorkspaceId, n
 	);
 }
 
+/** The optimistic top-level item order for `root`, or `undefined` when no top-level reorder is pending. */
+export function usePendingTopLevelOrder(root: WorkspaceId): readonly string[] | undefined {
+	const store = useReorderStore();
+	const scope = topLevelScope(root);
+	const subscribe = useCallback(
+		(listener: () => void) => (store === undefined ? () => {} : store.subscribeScope(scope, listener)),
+		[store, scope],
+	);
+	const get = useCallback(() => store?.pendingTopOf(root), [store, root]);
+	return useSyncExternalStore(
+		store === undefined ? NOOP_SUBSCRIBE : subscribe,
+		store === undefined ? NO_PENDING : get,
+	);
+}
+
 /** Clears `scope`'s settled optimistic overlay once `liveRows` reflect the written server marks. */
 export function useReconcileOrder(scope: ReorderScope, liveRows: readonly OrderEntry[]): void {
 	const store = useReorderStore();
@@ -388,17 +583,25 @@ export function useReconcileOrder(scope: ReorderScope, liveRows: readonly OrderE
 	}, [store, scope, liveRows]);
 }
 
-/** This session row's drag/drop visual state (`"dragging" | "before" | "after" | undefined`). */
-export function useRowDragState(scope: ReorderScope, session: WorkspaceId, enabled: boolean): RowDragState {
+/** Clears `root`'s settled optimistic top-level overlay once the live preference matches it. */
+export function useReconcileTopLevelOrder(root: WorkspaceId, liveOrder: readonly string[] | undefined): void {
+	const store = useReorderStore();
+	useEffect(() => {
+		store?.reconcileTopLevel(root, liveOrder);
+	}, [store, root, liveOrder]);
+}
+
+/** This row's drag/drop visual state (`"dragging" | "before" | "after" | undefined`). */
+export function useRowDragState(scope: ReorderScope, item: string, enabled: boolean): RowDragState {
 	const store = useReorderStore();
 	const subscribe = useCallback(
 		(listener: () => void) =>
-			store === undefined || !enabled ? () => {} : store.subscribeRow(scope, session, listener),
-		[store, scope, session, enabled],
+			store === undefined || !enabled ? () => {} : store.subscribeRow(scope, item, listener),
+		[store, scope, item, enabled],
 	);
 	const get = useCallback(
-		() => (store === undefined || !enabled ? undefined : store.rowState(scope, session)),
-		[store, scope, session, enabled],
+		() => (store === undefined || !enabled ? undefined : store.rowState(scope, item)),
+		[store, scope, item, enabled],
 	);
 	return useSyncExternalStore(
 		store === undefined || !enabled ? NOOP_SUBSCRIBE : subscribe,
@@ -408,11 +611,25 @@ export function useRowDragState(scope: ReorderScope, session: WorkspaceId, enabl
 
 /** Computes whether `event.clientY` falls in the top or bottom half of the row's own line element. */
 function edgeOf(event: DragEvent<HTMLElement>): DropEdge {
+	const marker = event.currentTarget.querySelector<HTMLElement>(
+		"[data-coding-row], [data-coding-thing], [data-coding-inert]",
+	);
 	const line =
-		event.currentTarget.querySelector<HTMLElement>("[data-coding-row]")?.parentElement ?? event.currentTarget;
+		marker === null
+			? event.currentTarget
+			: marker.hasAttribute("data-coding-inert")
+				? marker
+				: (marker.parentElement ?? event.currentTarget);
 	const rect = line.getBoundingClientRect();
 	return event.clientY < rect.top + rect.height / 2 ? "before" : "after";
 }
+
+type DragHandlers = {
+	readonly onDragStart?: (event: DragEvent<HTMLElement>) => void;
+	readonly onDragOver?: (event: DragEvent<HTMLElement>) => void;
+	readonly onDrop?: (event: DragEvent<HTMLElement>) => void;
+	readonly onDragEnd?: () => void;
+};
 
 /** Event handlers that make a session `<SideNavigation.Item>` drag-to-reorderable within `scope`. */
 export function useSessionDragHandlers(
@@ -420,12 +637,7 @@ export function useSessionDragHandlers(
 	session: WorkspaceId,
 	entriesRef: RefObject<readonly OrderEntry[]>,
 	enabled: boolean,
-): {
-	readonly onDragStart?: (event: DragEvent<HTMLElement>) => void;
-	readonly onDragOver?: (event: DragEvent<HTMLElement>) => void;
-	readonly onDrop?: (event: DragEvent<HTMLElement>) => void;
-	readonly onDragEnd?: () => void;
-} {
+): DragHandlers {
 	const store = useReorderStore();
 	return useMemo(() => {
 		if (store === undefined || !enabled) return {};
@@ -464,13 +676,54 @@ export function useSessionDragHandlers(
 	}, [store, scope, session, entriesRef, enabled]);
 }
 
+/** Event handlers that make a top-level `<SideNavigation.Item>` drag-to-reorderable within `root`. */
+export function useTopLevelDragHandlers(
+	root: WorkspaceId,
+	itemId: string,
+	stateRef: RefObject<TopLevelReorderState>,
+	enabled: boolean,
+): DragHandlers {
+	const store = useReorderStore();
+	const scope = topLevelScope(root);
+	return useMemo(() => {
+		if (store === undefined || !enabled) return {};
+		const isOwnItem = (event: DragEvent<HTMLElement>): boolean =>
+			(event.target as Element | null)?.closest("[data-coding-item]") === event.currentTarget;
+		return {
+			onDragStart: (event: DragEvent<HTMLElement>) => {
+				if (!isOwnItem(event)) return;
+				if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) return;
+				store.startDrag(scope, itemId);
+				event.dataTransfer.setData(TOP_LEVEL_DRAG_TYPE, itemId);
+				event.dataTransfer.effectAllowed = "copyMove";
+			},
+			onDragOver: (event: DragEvent<HTMLElement>) => {
+				if (!store.isDraggingScope(scope)) return;
+				event.preventDefault();
+				event.stopPropagation();
+				event.dataTransfer.dropEffect = "move";
+				store.overRow(scope, itemId, edgeOf(event), stateRef.current.draggableIds);
+			},
+			onDrop: (event: DragEvent<HTMLElement>) => {
+				if (!store.isDraggingScope(scope)) return;
+				event.preventDefault();
+				event.stopPropagation();
+				store.dropTopLevel(root, stateRef.current, itemId, edgeOf(event));
+			},
+			onDragEnd: () => {
+				store.endDrag();
+			},
+		};
+	}, [store, root, scope, itemId, stateRef, enabled]);
+}
+
 /** Menu reorder callbacks (`Move up` / `Move down`) supplied to the built-in row menu by its surrounding list. */
 const SessionMoveContext = createContext<ReorderCalls | undefined>(undefined);
 
-/** Provides `Move up` / `Move down` callbacks for one session row's menu. */
+/** Provides `Move up` / `Move down` callbacks for one reorderable row's menu. */
 export const SessionMoveProvider = SessionMoveContext.Provider;
 
-/** Reads `Move up` / `Move down` callbacks for the current session row, if it sits in a reorderable list. */
+/** Reads `Move up` / `Move down` callbacks for the current row, if it sits in a reorderable list. */
 export function useSessionMove(): ReorderCalls | undefined {
 	return useContext(SessionMoveContext);
 }
@@ -498,4 +751,31 @@ export function useSessionMoveCalls(
 			...(canMoveDown ? { moveDown: moveBy(1) } : undefined),
 		};
 	}, [store, scope, session, entriesRef, canMoveUp, canMoveDown]);
+}
+
+/** Builds `Move up` / `Move down` callbacks for top-level item `itemId` using `stateRef` at click time. */
+export function useTopLevelMoveCalls(
+	root: WorkspaceId,
+	itemId: string,
+	stateRef: RefObject<TopLevelReorderState>,
+	canMoveUp: boolean,
+	canMoveDown: boolean,
+): ReorderCalls | undefined {
+	const store = useReorderStore();
+	return useMemo(() => {
+		if (store === undefined || (!canMoveUp && !canMoveDown)) return undefined;
+		const moveBy = (delta: -1 | 1) => () => {
+			const state = stateRef.current;
+			const index = state.draggableIds.indexOf(itemId);
+			if (index === -1) return;
+			const target = index + delta;
+			if (target >= 0 && target < state.draggableIds.length) {
+				store.reorderTopLevel(root, state, itemId, target);
+			}
+		};
+		return {
+			...(canMoveUp ? { moveUp: moveBy(-1) } : undefined),
+			...(canMoveDown ? { moveDown: moveBy(1) } : undefined),
+		};
+	}, [store, root, itemId, stateRef, canMoveUp, canMoveDown]);
 }

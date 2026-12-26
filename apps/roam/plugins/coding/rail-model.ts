@@ -858,7 +858,7 @@ function menuOf(row: RailRow, { own, parent, pin, reorder }: BuiltInMenuLevels, 
 					reorder,
 					inputs,
 				)
-			: thingItems(row, own.value, inputs);
+			: thingItems(row, own.value, reorder, inputs);
 	const items = [...base.items, ...pluginItems(row, inputs)].sort((a, b) => a.order - b.order).map(({ item }) => item);
 	return { kind: "ready", items, end: base.end };
 }
@@ -924,34 +924,7 @@ function workspaceItems(
 	const items: Slotted[] = [];
 	// Pin or Unpin, first: a session's, by the reader's own mark (an inert row has no menu, an archived one its own).
 	if (row.workspaceKind === SessionWorkspace.name && pin !== undefined) items.push(pinItem(row, pin));
-	if (row.workspaceKind === SessionWorkspace.name && reorder?.moveUp !== undefined) {
-		const up = reorder.moveUp;
-		items.push({
-			order: SLOT.moveUp,
-			item: {
-				id: "pi.coding.move-up",
-				title: m("moveUp"),
-				icon: ArrowUpwardIcon,
-				danger: false,
-				kind: "run",
-				run: async () => up(),
-			},
-		});
-	}
-	if (row.workspaceKind === SessionWorkspace.name && reorder?.moveDown !== undefined) {
-		const down = reorder.moveDown;
-		items.push({
-			order: SLOT.moveDown,
-			item: {
-				id: "pi.coding.move-down",
-				title: m("moveDown"),
-				icon: ArrowDownwardIcon,
-				danger: false,
-				kind: "run",
-				run: async () => down(),
-			},
-		});
-	}
+	items.push(...reorderMenuItems(reorder));
 	// "Open in Coding": the row in the app drawing the rail, where its tap leaves it (a place's own Opens with).
 	const away = row.workspaceKind === SessionWorkspace.name ? undefined : ownApp(own.opensWith, inputs);
 	const shown = away === undefined ? undefined : appOf(CodingApp, inputs);
@@ -1047,11 +1020,14 @@ function workspaceItems(
 const NO_END: readonly MenuItem[] = [];
 
 /** A thing row's base items over its level's facts. */
-function thingItems(row: ThingRow, own: LevelFacts, inputs: MenuInputs): BaseItems {
+function thingItems(row: ThingRow, own: LevelFacts, reorder: ReorderCalls | undefined, inputs: MenuInputs): BaseItems {
 	const m = messages.message;
 	const { may } = own;
 	const here = row.from === null;
-	const items: Slotted[] = [settingsItem(inputs.links.href(targetOf(row), SETTINGS_FACE), "openSettings")];
+	const items: Slotted[] = [
+		...reorderMenuItems(reorder),
+		settingsItem(inputs.links.href(targetOf(row), SETTINGS_FACE), "openSettings"),
+	];
 	const rename = may.rename;
 	if (here && rename !== undefined)
 		items.push(renameItem(row, (name, ctx) => rename.renameThing({ thing: row.thing, name }, ctx)));
@@ -1095,6 +1071,40 @@ function thingItems(row: ThingRow, own: LevelFacts, inputs: MenuInputs): BaseIte
 		items,
 		end: removes ? [removeItem(row, (ctx) => move.removeThing({ thing: row.thing }, ctx))] : NO_END,
 	};
+}
+
+/** Move up / Move down items supplied for a row in a reorderable list. */
+function reorderMenuItems(reorder: ReorderCalls | undefined): Slotted[] {
+	const items: Slotted[] = [];
+	if (reorder?.moveUp !== undefined) {
+		const up = reorder.moveUp;
+		items.push({
+			order: SLOT.moveUp,
+			item: {
+				id: "pi.coding.move-up",
+				title: messages.message("moveUp"),
+				icon: ArrowUpwardIcon,
+				danger: false,
+				kind: "run",
+				run: async () => up(),
+			},
+		});
+	}
+	if (reorder?.moveDown !== undefined) {
+		const down = reorder.moveDown;
+		items.push({
+			order: SLOT.moveDown,
+			item: {
+				id: "pi.coding.move-down",
+				title: messages.message("moveDown"),
+				icon: ArrowDownwardIcon,
+				danger: false,
+				kind: "run",
+				run: async () => down(),
+			},
+		});
+	}
+	return items;
 }
 
 /** Pin, or Unpin where the reader's own mark has `row` pinned, ending with `pin`. */

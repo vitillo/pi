@@ -277,6 +277,8 @@ export async function codingStandIns(
 		readonly sessionElevations?: StandIn;
 		/** The Pi's public base (`PublicBase`; by default none: links at the page's own). */
 		readonly publicBase?: string;
+		/** Seeded personal preferences (`MyPreferences`). */
+		readonly preferences?: Parameters<typeof pageStandIns>[0]["preferences"];
 		/** The contracts whose holds fail from the page's first render (`behavior.failHolds`), with the test's words. */
 		readonly failHolds?: readonly { readonly name: string }[];
 	},
@@ -320,6 +322,7 @@ export async function codingStandIns(
 			...(options.viewport === undefined ? {} : { viewport: options.viewport }),
 			...(options.allowWarnings === undefined ? {} : { allowWarnings: options.allowWarnings }),
 			...(options.publicBase === undefined ? {} : { publicBase: options.publicBase }),
+			...(options.preferences === undefined ? {} : { preferences: options.preferences }),
 		},
 		context,
 	);

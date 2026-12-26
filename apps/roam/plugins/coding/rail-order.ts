@@ -11,10 +11,13 @@
 
 import type { ChildRow, WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
-import { Pinned, PinnedOrder, SessionOrder } from "./pins.ts";
+import { MAX_TOP_LEVEL_ORDER, Pinned, PinnedOrder, SessionOrder } from "./pins.ts";
 
 /** Spacing between consecutive rebalanced ranks. */
 export const ORDER_STEP = 1_000;
+
+/** Anchor id preserving the root sessions block's position when root-level sessions coexist with reordered top-level items. */
+export const TOP_LEVEL_SESSIONS_SLOT = "__sessions__";
 
 /** Minimum gap between neighbouring ranks before a midpoint insert triggers a rebalance. */
 const MIN_GAP = 1e-6;
@@ -97,10 +100,10 @@ export function applyPendingOrder<
  * Computes the destination index in the resulting array when dropping `draggedId` on `edge` of `targetId` within `ids`.
  * Returns `undefined` when the drop is invalid or would leave the order unchanged.
  */
-export function dropTargetIndex(
-	ids: readonly WorkspaceId[],
-	draggedId: WorkspaceId,
-	targetId: WorkspaceId,
+export function dropTargetIndex<T extends string>(
+	ids: readonly T[],
+	draggedId: T,
+	targetId: T,
 	edge: DropEdge,
 ): number | undefined {
 	const from = ids.indexOf(draggedId);
@@ -109,6 +112,95 @@ export function dropTargetIndex(
 	const slot = edge === "before" ? target : target + 1;
 	const to = slot > from ? slot - 1 : slot;
 	return to === from ? undefined : to;
+}
+
+/**
+ * Sorts top-level rail items according to a saved ordered list of ids (`order`).
+ * Items present in `order` appear first in that exact order; items not listed (e.g. newly created projects or content
+ * things) follow in their original relative order. Returns `items` unchanged by identity when `order` is empty or
+ * references none of them.
+ */
+export function sortTopLevelItems<T extends { readonly id: string }>(
+	items: readonly T[],
+	order: readonly string[] | undefined,
+): readonly T[] {
+	if (order === undefined || order.length === 0 || items.length < 2) return items;
+	const rank = new Map<string, number>();
+	for (let i = 0; i < order.length; i++) {
+		const id = order[i]!;
+		if (!rank.has(id)) rank.set(id, i);
+	}
+	if (!items.some((item) => rank.has(item.id))) return items;
+	return items
+		.map((item, idx) => ({ item, idx, order: rank.get(item.id) }))
+		.sort((a, b) => {
+			if (a.order !== undefined && b.order !== undefined) return a.order - b.order;
+			if (a.order !== undefined) return -1;
+			if (b.order !== undefined) return 1;
+			return a.idx - b.idx;
+		})
+		.map(({ item }) => item);
+}
+
+/**
+ * Plans the updated persisted id list when moving `movedId` to `targetIndex` within `draggableIds`.
+ * Preserves any non-visible ids from `savedOrder` (such as content things hidden while `thingsShown === "none"` or
+ * the root sessions anchor) in their relative positions, while capping the stored list at `MAX_TOP_LEVEL_ORDER`.
+ * Returns `undefined` when the move is invalid or a no-op.
+ */
+export function planTopLevelReorder(
+	savedOrder: readonly string[] | undefined,
+	currentSequence: readonly string[],
+	draggableIds: readonly string[],
+	movedId: string,
+	targetIndex: number,
+): readonly string[] | undefined {
+	const from = draggableIds.indexOf(movedId);
+	if (from === -1 || targetIndex < 0 || targetIndex >= draggableIds.length || from === targetIndex) return undefined;
+	const nextDraggable = [...draggableIds];
+	nextDraggable.splice(from, 1);
+	nextDraggable.splice(targetIndex, 0, movedId);
+
+	const merged: string[] = [];
+	const seen = new Set<string>();
+	for (const id of savedOrder ?? []) {
+		if (!seen.has(id)) {
+			seen.add(id);
+			merged.push(id);
+		}
+	}
+	for (const id of currentSequence) {
+		if (!seen.has(id)) {
+			seen.add(id);
+			merged.push(id);
+		}
+	}
+
+	const oldPos = merged.indexOf(movedId);
+	if (oldPos !== -1) merged.splice(oldPos, 1);
+	const nextNeighbor = nextDraggable[targetIndex + 1];
+	const prevNeighbor = nextDraggable[targetIndex - 1];
+	const nextPos = nextNeighbor === undefined ? -1 : merged.indexOf(nextNeighbor);
+	if (nextPos !== -1) {
+		merged.splice(nextPos, 0, movedId);
+	} else {
+		const prevPos = prevNeighbor === undefined ? -1 : merged.indexOf(prevNeighbor);
+		if (prevPos !== -1) merged.splice(prevPos + 1, 0, movedId);
+		else merged.push(movedId);
+	}
+
+	if (merged.length <= MAX_TOP_LEVEL_ORDER) return merged;
+	const visible = new Set(currentSequence);
+	const trimmed: string[] = [];
+	let excess = merged.length - MAX_TOP_LEVEL_ORDER;
+	for (const id of merged) {
+		if (excess > 0 && !visible.has(id)) {
+			excess--;
+			continue;
+		}
+		trimmed.push(id);
+	}
+	return trimmed.slice(0, MAX_TOP_LEVEL_ORDER);
 }
 
 /**

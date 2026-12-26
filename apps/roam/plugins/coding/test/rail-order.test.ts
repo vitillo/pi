@@ -7,7 +7,7 @@ import { describe, it } from "node:test";
 import type { ChildRow, WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { ids } from "@earendil-works/pi-roam/v1/testing";
-import { Pinned, PinnedOrder, SessionOrder } from "../pins.ts";
+import { MAX_TOP_LEVEL_ORDER, Pinned, PinnedOrder, SessionOrder } from "../pins.ts";
 import {
 	applyPendingOrder,
 	dropTargetIndex,
@@ -15,7 +15,10 @@ import {
 	type OrderEntry,
 	orderOf,
 	planReorder,
+	planTopLevelReorder,
 	sortSessions,
+	sortTopLevelItems,
+	TOP_LEVEL_SESSIONS_SLOT,
 } from "../rail-order.ts";
 
 const A = ids.workspace("s-a");
@@ -211,5 +214,92 @@ describe("rail-order", () => {
 		assert.deepEqual(planReorder(rows, D, 0), []);
 		assert.deepEqual(planReorder(rows, A, -1), []);
 		assert.deepEqual(planReorder(rows, A, 2), []);
+	});
+});
+
+describe("top-level rail ordering", () => {
+	const items = [
+		{ id: "devices", name: "Devices" },
+		{ id: "kanban", name: "Kanban" },
+		{ id: "coordinator", name: "Coordinator" },
+		{ id: "crucible", name: "Crucible" },
+	];
+
+	it("returns original array identity when order is empty or references no items", () => {
+		assert.equal(sortTopLevelItems(items, undefined), items);
+		assert.equal(sortTopLevelItems(items, []), items);
+		assert.equal(sortTopLevelItems(items, ["unknown-1", "unknown-2"]), items);
+	});
+
+	it("sorts listed items in saved order and appends unlisted new items in their original relative order", () => {
+		const sorted = sortTopLevelItems(items, ["crucible", "devices", "crucible"]);
+		assert.deepEqual(
+			sorted.map((item) => item.id),
+			["crucible", "devices", "kanban", "coordinator"],
+		);
+	});
+
+	it("plans first reorder and interleaves content things with places", () => {
+		const seq = ["devices", "kanban", "coordinator", "crucible"];
+		assert.deepEqual(planTopLevelReorder(undefined, seq, seq, "coordinator", 0), [
+			"coordinator",
+			"devices",
+			"kanban",
+			"crucible",
+		]);
+		assert.deepEqual(planTopLevelReorder(undefined, seq, seq, "devices", 3), [
+			"kanban",
+			"coordinator",
+			"crucible",
+			"devices",
+		]);
+	});
+
+	it("preserves hidden items and the root sessions anchor across reorders", () => {
+		// Hidden content things stay anchored while visible places reorder.
+		const saved = ["coordinator", "devices", "kanban", "crucible", "home"];
+		const visible = ["coordinator", "crucible", "home"];
+		assert.deepEqual(planTopLevelReorder(saved, visible, visible, "home", 1), [
+			"coordinator",
+			"devices",
+			"kanban",
+			"home",
+			"crucible",
+		]);
+
+		// Root sessions anchor stays in place when interleaving content things and places.
+		const seqWithSessions = ["devices", TOP_LEVEL_SESSIONS_SLOT, "crucible", "home"];
+		const draggable = ["devices", "crucible", "home"];
+		assert.deepEqual(planTopLevelReorder(undefined, seqWithSessions, draggable, "home", 1), [
+			"devices",
+			TOP_LEVEL_SESSIONS_SLOT,
+			"home",
+			"crucible",
+		]);
+		assert.deepEqual(planTopLevelReorder(undefined, seqWithSessions, draggable, "home", 0), [
+			"home",
+			"devices",
+			TOP_LEVEL_SESSIONS_SLOT,
+			"crucible",
+		]);
+	});
+
+	it("caps stored order at MAX_TOP_LEVEL_ORDER while keeping visible items", () => {
+		const stale = Array.from({ length: MAX_TOP_LEVEL_ORDER + 10 }, (_, i) => `stale-${i}`);
+		const visible = ["a", "b"];
+		const next = planTopLevelReorder(stale, visible, visible, "b", 0);
+		assert.ok(next !== undefined);
+		assert.equal(next.length, MAX_TOP_LEVEL_ORDER);
+		assert.equal(next.includes("a"), true);
+		assert.equal(next.includes("b"), true);
+		assert.ok(next.indexOf("b") < next.indexOf("a"));
+	});
+
+	it("returns undefined for invalid or no-op top-level moves", () => {
+		const seq = ["a", "b"];
+		assert.equal(planTopLevelReorder(undefined, seq, seq, "a", 0), undefined);
+		assert.equal(planTopLevelReorder(undefined, seq, seq, "missing", 0), undefined);
+		assert.equal(planTopLevelReorder(undefined, seq, seq, "a", -1), undefined);
+		assert.equal(planTopLevelReorder(undefined, seq, seq, "a", 2), undefined);
 	});
 });
