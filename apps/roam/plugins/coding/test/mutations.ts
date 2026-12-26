@@ -795,8 +795,9 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "4b a session folds only with all things shown: its own things",
 		file: `${C}/rail-model.ts`,
-		find: 'folds: (row) => holdsOwn(row) || (shown === "all" && isPresentSession(row)),',
-		replace: "folds: (row) => holdsOwn(row) || isPresentSession(row),",
+		find: 'folds: (row) =>\n\t\t\t!(row.kind === "workspace" && inputs.rows.get(row.workspaceKind)?.hideChildren === true) &&\n\t\t\t(holdsOwn(row) || (shown === "all" && isPresentSession(row))),',
+		replace:
+			'folds: (row) =>\n\t\t\t!(row.kind === "workspace" && inputs.rows.get(row.workspaceKind)?.hideChildren === true) &&\n\t\t\t(holdsOwn(row) || isPresentSession(row)),',
 		tests: MODEL,
 		fails: "a session row has no fold with things off",
 	},
@@ -819,7 +820,7 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "4b a row whose kind gives a mark has no lead: a session starts with its name",
 		file: `${C}/rail-model.ts`,
-		find: ': entry?.mark === undefined\n\t\t\t\t\t? "icon"\n\t\t\t\t\t: "none",',
+		find: ': entry?.mark === undefined\n\t\t\t\t\t\t? "icon"\n\t\t\t\t\t\t: "none",',
 		replace: ': "icon",',
 		tests: MODEL,
 		fails: "a session row has no lead",
@@ -827,8 +828,9 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "4b a place that folds keeps its fold as its lead, its kind giving a mark or not",
 		file: `${C}/rail-model.ts`,
-		find: 'lead: holdsOwn(row)\n\t\t\t? "fold"',
-		replace: 'lead: holdsOwn(row) && entry?.mark === undefined\n\t\t\t? "fold"',
+		find: 'lead:\n\t\t\tholdsOwn(row) && entry?.hideChildren !== true\n\t\t\t\t? "fold"',
+		replace:
+			'lead:\n\t\t\tholdsOwn(row) && entry?.hideChildren !== true && entry?.mark === undefined\n\t\t\t\t? "fold"',
 		tests: MODEL,
 		fails: "a place given a mark keeps its fold",
 	},

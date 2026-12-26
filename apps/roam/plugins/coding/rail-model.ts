@@ -501,7 +501,9 @@ export function railModelOf(inputs: RailInputs): RailModel {
 		sessionThings: (workspace, path, listed, grouping) =>
 			thingsOf(workspace, path, listed, grouping, "session", inputs),
 		toggle: act.toggle,
-		folds: (row) => holdsOwn(row) || (shown === "all" && isPresentSession(row)),
+		folds: (row) =>
+			!(row.kind === "workspace" && inputs.rows.get(row.workspaceKind)?.hideChildren === true) &&
+			(holdsOwn(row) || (shown === "all" && isPresentSession(row))),
 		holdsOwn,
 		look: (row) => lookOf(row, shown, inputs),
 		linkOf: (row) => linkOf(row, inputs.links),
@@ -801,13 +803,14 @@ function lookOf(row: RailRow, things: RailThings, inputs: RailInputs): RowLook {
 	const kind = row.kind === "workspace" ? row.workspaceKind : row.thingKind;
 	const entry = inputs.rows.get(kind);
 	return {
-		lead: holdsOwn(row)
-			? "fold"
-			: things === "all" && isPresentSession(row)
-				? "disclosure"
-				: entry?.mark === undefined
-					? "icon"
-					: "none",
+		lead:
+			holdsOwn(row) && entry?.hideChildren !== true
+				? "fold"
+				: things === "all" && isPresentSession(row)
+					? "disclosure"
+					: entry?.mark === undefined
+						? "icon"
+						: "none",
 		icon:
 			entry?.icon === undefined
 				? { kind: "kind", component: inputs.iconOf(kind) }

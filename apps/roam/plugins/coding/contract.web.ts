@@ -172,6 +172,12 @@ export type CodingRailRow = {
 	 * composer's place picker; they remain reachable by direct links (e.g. from a plugin's own panel).
 	 */
 	readonly hidden?: boolean;
+	/**
+	 * When true, workspaces of this kind render as a single non-expandable row in the coding rail (no fold chevron,
+	 * no nested child rows, and no "Nothing here yet." placeholder), while remaining reachable by clicking the row
+	 * and managing their children inside their own workspace view.
+	 */
+	readonly hideChildren?: boolean;
 };
 
 /** Every plugin's row looks by kind: the first in plugin order wins a kind, a second is reported. */

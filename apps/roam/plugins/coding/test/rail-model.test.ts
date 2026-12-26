@@ -1003,4 +1003,13 @@ describe("the rail's selection", () => {
 			false,
 		);
 	});
+
+	it("renders workspace kinds marked hideChildren in CodingRailRows as non-folding icon rows", () => {
+		const { fixture, model } = stateOf("tree", {
+			rows: new Map([[KINDS.project, { kind: KINDS.project, hideChildren: true }]]),
+		});
+		const project = rowAt(model, fixture.levels, RAIL.pi, RAIL.project);
+		assert.equal(model.folds(project), false);
+		assert.equal(model.look(project).lead, "icon");
+	});
 });
