@@ -93,6 +93,8 @@ In the widget's script:
 - Open a widget from its place, a link, or where the agent showed it beside the transcript. The bar above the frame
   steps through the versions ("Version 3", "Go to newest" or "Newest" in a narrow pane). While the newest is shown
   the frame follows new versions, and the bar counts the errors it hit.
+- A new version keeps your reading place: the words you were reading stay where they were, also when text was added
+  above them.
 - The frame stays loaded while another pane shows; moving its pane to another group reloads it.
 - **+ New** → Widget makes one from HTML you paste.
 - **Comment**: select text in the widget and press **Comment**, or open **Comments** and comment on the whole widget.

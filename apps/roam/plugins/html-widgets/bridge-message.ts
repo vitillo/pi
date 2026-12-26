@@ -12,7 +12,7 @@ import {
 	SEND_MAX,
 	STATE_OPS_MAX,
 } from "./contract.ts";
-import { BRIDGE_CHANNEL, type BridgeMessage, type FrameRect, type WidgetContextMenuPayload } from "./own.ts";
+import { BRIDGE_CHANNEL, type BridgeMessage, type FrameRect, PLACE_MAX, type WidgetContextMenuPayload } from "./own.ts";
 
 /** A message from a framed widget as the bridge sends it, or `undefined` for anything else. */
 export function bridgeMessage(data: unknown): BridgeMessage | undefined {
@@ -61,6 +61,10 @@ export function bridgeMessage(data: unknown): BridgeMessage | undefined {
 		case "comments-missing":
 			if (!Array.isArray(message.comments) || message.comments.length > COMMENTS_MAX) return undefined;
 			return { kind: "comments-missing", comments: message.comments.filter(isId) };
+		case "place":
+			if (typeof message.json !== "string" || message.json === "" || message.json.length > PLACE_MAX)
+				return undefined;
+			return { kind: "place", json: message.json };
 		default:
 			return undefined;
 	}

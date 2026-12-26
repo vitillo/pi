@@ -14,6 +14,8 @@
 // don't hold it, so a frame changing all the time still sees others' values about one round trip late.
 // The comments' module goes into the frame as `pi.state`'s does, then the words to mark at each change; what the person
 // selects or clicks there comes back to the view (`FrameComments`), untrusted as every message of the frame's.
+// Each frame says where the person reads in it, and the next one (a new version, a reload) is given that place, so the
+// words they were reading stay where they were.
 
 import type { WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { reportError } from "@earendil-works/pi-roam/v1";
@@ -200,6 +202,13 @@ export function FramedWidget({
 		const message: ViewMessage = { channel: BRIDGE_CHANNEL, kind: "comment-marks", marks, active, limits: LIMITS };
 		frame.current?.contentWindow?.postMessage(message, "*");
 	}, [ready, marks, active]);
+	// The place read in the frame before, once: what a frame reports after it is the next one's.
+	const place = useRef<string>(undefined);
+	useEffect(() => {
+		if (!ready || place.current === undefined) return;
+		const message: ViewMessage = { channel: BRIDGE_CHANNEL, kind: "place", json: place.current };
+		frame.current?.contentWindow?.postMessage(message, "*");
+	}, [ready]);
 	useEffect(() => {
 		if (reveal === undefined) return;
 		const message: ViewMessage = { channel: BRIDGE_CHANNEL, kind: "comment-reveal", anchor: reveal.anchor };
@@ -327,6 +336,9 @@ export function FramedWidget({
 				case "comment-hit":
 				case "comments-missing":
 					heardComments(message);
+					return;
+				case "place":
+					place.current = message.json;
 					return;
 				case "contextmenu": {
 					const iframe = frame.current;

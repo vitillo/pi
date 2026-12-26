@@ -119,7 +119,7 @@ const BRIDGE_SCRIPT = `(() => {
 		if (!message || message.channel !== channel) return;
 		if (message.kind === "state-module" && typeof message.code === "string") startState(message.code);
 		if (message.kind === "comment-module" && typeof message.code === "string") startComments(message.code);
-		if (message.kind === "comment-marks" || message.kind === "comment-reveal") for (const heard of ordered) heard(message);
+		if (message.kind === "comment-marks" || message.kind === "comment-reveal" || message.kind === "place") for (const heard of ordered) heard(message);
 		if (message.kind === "presence" && Array.isArray(message.people)) {
 			people = Object.freeze(message.people);
 			peopleKnown = true;

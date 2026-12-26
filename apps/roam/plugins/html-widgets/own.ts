@@ -72,8 +72,8 @@ export type WidgetContextMenuPayload = {
  * or rejection, a CSP violation), that it listens (`ready`), its answer to code it ran (what it returned as JSON text,
  * or what it threw), a value it sends to the agent, a change of its state (Chord Delta's ops, checked by the store),
  * its live value for the others (`pi.presence.set`, JSON text), a modified contextmenu event for host plugins, what the
- * person selected (`undefined`: nothing now), a click on a comment's marked words, or the comments whose words it doesn't
- * show.
+ * person selected (`undefined`: nothing now), a click on a comment's marked words, the comments whose words it doesn't
+ * show, or the place the person reads at (JSON text only the frame's module reads: the next frame gets it back).
  * Untrusted: the view checks each field.
  */
 export type BridgeMessage =
@@ -86,7 +86,11 @@ export type BridgeMessage =
 	| { readonly kind: "contextmenu"; readonly payload: WidgetContextMenuPayload }
 	| { readonly kind: "selection"; readonly selection: FrameSelection | undefined }
 	| { readonly kind: "comment-hit"; readonly comment: string }
-	| { readonly kind: "comments-missing"; readonly comments: readonly string[] };
+	| { readonly kind: "comments-missing"; readonly comments: readonly string[] }
+	| { readonly kind: "place"; readonly json: string };
+
+/** The longest place a frame reports, as JSON text: the words in view, cut short (`reading-place.ts`). */
+export const PLACE_MAX = 16 * 1024;
 
 /**
  * One open frame as a framed widget sees it (`pi.presence`): who, whether it is this frame, whether it is in front, its
@@ -106,7 +110,8 @@ export type PresentPerson = {
  * What the view posts to its framed widget: code to run, whether one of its sends was delivered, `pi.state`'s module
  * (once the bridge listens, before the state), the widget's state (each time it changes, and once the bridge listens),
  * who has it open with their live values (likewise), and whether one of its changes was applied (the revision that
- * holds it) or refused; and, for comments, their module (likewise once), the words to mark, and words to scroll to.
+ * holds it) or refused; and, for comments, their module (likewise once), the words to mark, words to
+ * scroll to, and the place read in the frame before.
  */
 export type ViewMessage =
 	| { readonly channel: typeof BRIDGE_CHANNEL; readonly kind: "run"; readonly id: string; readonly code: string }

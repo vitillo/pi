@@ -1,11 +1,13 @@
 // Comments inside a widget's frame: what the person selected, reported to the view (which draws the button and the
 // panel, outside the frame), and the commented words marked (CSS highlights) and scrolled to. It adds nothing to the
-// widget's document and changes none of it. Words are found by their text, what stood around them breaking a tie, so a
-// comment finds its words in a later version and after the widget drew itself anew. Bundled as `pi.state`'s module is
+// widget's document and changes none of it; words are found by their text (`page-text.ts`). The reading place, kept
+// across versions, comes in this module too (`reading-place.ts`). Bundled as `pi.state`'s module is
 // (`build-state-bridge.ts`) and run in the frame by the inline bridge (`frame.ts`).
 
 import type { CommentAnchor } from "./contract.ts";
 import type { CommentMark, FrameRect } from "./own.ts";
+import { elementOf, locate, type PageText, pageText, rangeOf } from "./page-text.ts";
+import { readingPlace } from "./reading-place.ts";
 
 /** The inline bridge as this module uses it: `post` to the view, `listen` to what the view posts. */
 export type CommentChannel = {
@@ -13,7 +15,7 @@ export type CommentChannel = {
 	readonly listen: (heard: (message: FrameOrder) => void) => void;
 };
 
-/** What the view tells the frame: the comments' words to mark and the one looked at, or words to scroll to. */
+/** What the view tells the frame: the comments' words to mark and the one looked at, words to scroll to, or the place read before. */
 export type FrameOrder =
 	| {
 			readonly kind: "comment-marks";
@@ -21,20 +23,8 @@ export type FrameOrder =
 			readonly active: CommentAnchor | null;
 			readonly limits: { readonly quote: number; readonly context: number; readonly heading: number };
 	  }
-	| { readonly kind: "comment-reveal"; readonly anchor: CommentAnchor };
-
-/** A text node's part of the page's text: where it starts there, and whether its first space was left out. */
-type Piece = { readonly at: number; readonly node: Text; readonly lead: number };
-
-/** The page's text, runs of white space as one space and blocks apart, with the text nodes it is made of. */
-type PageText = { readonly text: string; readonly pieces: readonly Piece[] };
-
-/** The elements whose text isn't the page's words. */
-const UNREAD = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "TEMPLATE", "TEXTAREA", "SELECT", "OPTION"]);
-
-/** The elements that stand in a line of text: any other keeps its words apart from its neighbours'. */
-const INLINE =
-	"a,abbr,b,bdi,bdo,cite,code,del,dfn,em,font,i,ins,kbd,label,mark,q,s,small,span,strong,sub,sup,time,u,var";
+	| { readonly kind: "comment-reveal"; readonly anchor: CommentAnchor }
+	| { readonly kind: "place"; readonly json: string };
 
 /** How long the widget's own changes settle before the marks are drawn anew. */
 const REDRAW_MS = 250;
@@ -122,9 +112,15 @@ export function commentBridge({ post, listen }: CommentChannel): void {
 	const look = new CSSStyleSheet();
 	look.replaceSync(LOOK);
 	document.adoptedStyleSheets.push(look);
+	const place = readingPlace((json) => post({ kind: "place", json }));
 
 	listen((order) => {
+		if (order.kind === "place") {
+			place.restore(order.json);
+			return;
+		}
 		if (order.kind === "comment-reveal") {
+			place.release();
 			const range = find(pageText(), order.anchor);
 			if (range !== undefined) reveal(range);
 			return;
@@ -153,45 +149,6 @@ function rectOf(range: Range): FrameRect {
 function reveal(range: Range): void {
 	const behavior = matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
 	elementOf(range.startContainer)?.scrollIntoView({ behavior, block: "center", inline: "nearest" });
-}
-
-/** The element `node` is, or stands in. */
-function elementOf(node: Node): Element | null {
-	return node instanceof Element ? node : node.parentElement;
-}
-
-/** The page's text as it is now (see `PageText`). */
-function pageText(): PageText {
-	const pieces: Piece[] = [];
-	const parts: string[] = [];
-	let at = 0;
-	let spaced = true;
-	let block: Element | null = null;
-	const add = (words: string) => {
-		parts.push(words);
-		at += words.length;
-		spaced = words.endsWith(" ");
-	};
-	const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, (node) =>
-		node instanceof Element
-			? UNREAD.has(node.tagName.toUpperCase())
-				? NodeFilter.FILTER_REJECT
-				: NodeFilter.FILTER_SKIP
-			: NodeFilter.FILTER_ACCEPT,
-	);
-	for (let node = walk.nextNode(); node !== null; node = walk.nextNode()) {
-		// The walker shows text nodes alone: elements are skipped or left out whole.
-		const text = node as Text;
-		const own = text.parentElement!.closest(`:not(${INLINE})`);
-		if (own !== block && !spaced) add(" ");
-		block = own;
-		const words = text.data.replace(/\s+/g, " ");
-		const lead = spaced && words.startsWith(" ") ? 1 : 0;
-		if (words.length === lead) continue;
-		pieces.push({ at, node: text, lead });
-		add(words.slice(lead));
-	}
-	return { text: parts.join(""), pieces };
 }
 
 /** The words `range` holds with what stands around them; `undefined` for none, or where the person is writing. */
@@ -236,46 +193,8 @@ function headingOf(range: Range): string {
 	return (heading?.textContent ?? "").replace(/\s+/g, " ").trim();
 }
 
-/** Where `anchor`'s words stand in `page`: of several places, the one with the most of the same text around it. */
-function find({ text, pieces }: PageText, anchor: CommentAnchor): Range | undefined {
-	const { quote, before, after } = anchor;
-	let best: number | undefined;
-	let most = -1;
-	for (let at = text.indexOf(quote); at >= 0; at = text.indexOf(quote, at + 1)) {
-		let same = 0;
-		while (same < before.length && text[at - 1 - same] === before[before.length - 1 - same]) same++;
-		let next = 0;
-		while (next < after.length && text[at + quote.length + next] === after[next]) next++;
-		if (same + next <= most) continue;
-		most = same + next;
-		best = at;
-	}
-	if (best === undefined) return undefined;
-	const range = document.createRange();
-	const last = best + quote.length - 1;
-	let started = false;
-	for (const [index, { at, node, lead }] of pieces.entries()) {
-		const end = pieces[index + 1]?.at ?? text.length;
-		if (!started && best < end) {
-			range.setStart(node, rawOffset(node.data, best - at + lead));
-			started = true;
-		}
-		if (last < end) {
-			range.setEnd(node, rawOffset(node.data, last - at + lead) + 1);
-			return range;
-		}
-	}
-	return undefined;
-}
-
-/** Where character `offset` of `data`, its runs of white space read as one space, stands in `data` itself. */
-function rawOffset(data: string, offset: number): number {
-	let read = 0;
-	let raw = 0;
-	while (raw < data.length && read < offset) {
-		if (/\s/.test(data[raw]!)) while (raw + 1 < data.length && /\s/.test(data[raw + 1]!)) raw++;
-		raw++;
-		read++;
-	}
-	return Math.min(raw, data.length - 1);
+/** Where `anchor`'s words stand in `page` (`locate`). */
+function find(page: PageText, anchor: CommentAnchor): Range | undefined {
+	const found = locate(page, anchor);
+	return found === undefined ? undefined : rangeOf(page, found.at, anchor.quote.length);
 }
