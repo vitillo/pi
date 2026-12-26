@@ -220,6 +220,7 @@ async function buildOnce(
 			platform: options.platform,
 			target: browser ? "es2022" : "node22",
 			minify: true,
+			keepNames: true,
 			legalComments: "none",
 			sourcemap: "inline",
 			// Positions only: a stack is mapped to files and lines, never shown their text.

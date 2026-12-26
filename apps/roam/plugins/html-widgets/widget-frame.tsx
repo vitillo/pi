@@ -245,6 +245,23 @@ export function FramedWidget({ workspace, widget, read, state, present, version,
 				case "presence-set":
 					presentValue(message.json);
 					return;
+				case "contextmenu": {
+					const iframe = frame.current;
+					if (iframe === null) return;
+					iframe.dispatchEvent(
+						new CustomEvent("pi:widget-contextmenu", {
+							bubbles: true,
+							composed: true,
+							detail: {
+								workspace,
+								widget,
+								version,
+								...message.payload,
+							},
+						}),
+					);
+					return;
+				}
 				case "error":
 					if (sent.has(message.report.text) || sent.size >= ERRORS_MAX) return;
 					sent.add(message.report.text);
@@ -261,7 +278,7 @@ export function FramedWidget({ workspace, widget, read, state, present, version,
 				flush();
 			}
 		};
-	}, [read, version, url, answered]);
+	}, [read, version, url, answered, workspace, widget]);
 	// Its loads: the first is the address's; a second (a moved pane, the widget reloading itself) finds the address
 	// used, so a new one is asked.
 	const loads = useRef(0);
@@ -279,6 +296,8 @@ export function FramedWidget({ workspace, widget, read, state, present, version,
 		<iframe
 			className={`${styles.frame} ${className ?? ""}`}
 			data-html-widgets-frame={version}
+			data-html-widgets-widget={widget}
+			data-html-widgets-workspace={workspace}
 			key={answer.url}
 			onLoad={framed}
 			ref={frame}

@@ -2,7 +2,7 @@
 // checked. Values past their bounds are no message, or an answer that says so, so that no call waits on them.
 
 import { type AskId, ERROR_MAX, PRESENCE_MAX, RUN_VALUE_MAX, SEND_MAX, STATE_OPS_MAX } from "./contract.ts";
-import { BRIDGE_CHANNEL, type BridgeMessage } from "./own.ts";
+import { BRIDGE_CHANNEL, type BridgeMessage, type WidgetContextMenuPayload } from "./own.ts";
 
 /** A message from a framed widget as the bridge sends it, or `undefined` for anything else. */
 export function bridgeMessage(data: unknown): BridgeMessage | undefined {
@@ -35,9 +35,50 @@ export function bridgeMessage(data: unknown): BridgeMessage | undefined {
 			if (typeof message.json !== "string" || message.json === "" || message.json.length > PRESENCE_MAX)
 				return undefined;
 			return { kind: "presence-set", json: message.json };
+		case "contextmenu": {
+			const payload = contextMenuOf(message);
+			return payload === undefined ? undefined : { kind: "contextmenu", payload };
+		}
 		default:
 			return undefined;
 	}
+}
+
+function finiteNumber(value: unknown): number | undefined {
+	return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+}
+
+function contextMenuOf(message: Record<string, unknown>): WidgetContextMenuPayload | undefined {
+	const clientX = finiteNumber(message.clientX);
+	const clientY = finiteNumber(message.clientY);
+	if (clientX === undefined || clientY === undefined) return undefined;
+	if (typeof message.element !== "object" || message.element === null) return undefined;
+	const el = message.element as Record<string, unknown>;
+	if (typeof el.tag !== "string" || el.tag === "" || typeof el.selector !== "string") return undefined;
+	if (typeof el.rect !== "object" || el.rect === null) return undefined;
+	const r = el.rect as Record<string, unknown>;
+	const x = finiteNumber(r.x);
+	const y = finiteNumber(r.y);
+	const width = finiteNumber(r.width);
+	const height = finiteNumber(r.height);
+	if (x === undefined || y === undefined || width === undefined || height === undefined) return undefined;
+	return {
+		clientX,
+		clientY,
+		altKey: Boolean(message.altKey),
+		ctrlKey: Boolean(message.ctrlKey),
+		shiftKey: Boolean(message.shiftKey),
+		metaKey: Boolean(message.metaKey),
+		element: {
+			tag: el.tag.slice(0, 40),
+			...(typeof el.id === "string" && el.id !== "" ? { id: el.id.slice(0, 120) } : {}),
+			...(typeof el.className === "string" && el.className !== "" ? { className: el.className.slice(0, 300) } : {}),
+			selector: el.selector.slice(0, 400),
+			text: typeof el.text === "string" ? el.text.slice(0, 500) : "",
+			outerHTML: typeof el.outerHTML === "string" ? el.outerHTML.slice(0, 4000) : "",
+			rect: { x, y, width, height },
+		},
+	};
 }
 
 /** An answer to ask `id`: what its code returned, or what it threw; a value past `RUN_VALUE_MAX` says so. */

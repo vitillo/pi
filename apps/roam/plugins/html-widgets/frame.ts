@@ -130,6 +130,51 @@ const BRIDGE_SCRIPT = `(() => {
 		sending.set(id, { resolve, reject });
 		post({ kind: "send", id, json });
 	});
+	const selectorOf = (node) => {
+		const parts = [];
+		let cur = node;
+		while (cur && cur.nodeType === 1 && cur !== document.documentElement && parts.length < 6) {
+			let part = cur.tagName.toLowerCase();
+			if (cur.id) { parts.unshift(part + "#" + cur.id); break; }
+			const cls = typeof cur.className === "string" ? cur.className.trim().split(/\\s+/).filter(Boolean).slice(0, 2) : [];
+			if (cls.length) part += "." + cls.join(".");
+			const parent = cur.parentElement;
+			if (parent) {
+				const same = [...parent.children].filter((c) => c.tagName === cur.tagName);
+				if (same.length > 1) part += ":nth-of-type(" + (same.indexOf(cur) + 1) + ")";
+			}
+			parts.unshift(part);
+			cur = parent;
+		}
+		return parts.join(" > ");
+	};
+	addEventListener("contextmenu", (event) => {
+		if (!event.altKey) return;
+		const el = event.target instanceof Element ? event.target : null;
+		if (!el) return;
+		event.preventDefault();
+		event.stopPropagation();
+		const r = el.getBoundingClientRect();
+		const html = el.tagName === "INPUT" && el.getAttribute("type") === "password" ? "<input type=\\"password\\">" : (el.outerHTML || "").slice(0, 4000);
+		post({
+			kind: "contextmenu",
+			clientX: event.clientX,
+			clientY: event.clientY,
+			altKey: event.altKey,
+			ctrlKey: event.ctrlKey,
+			shiftKey: event.shiftKey,
+			metaKey: event.metaKey,
+			element: {
+				tag: el.tagName.toLowerCase(),
+				id: el.id || undefined,
+				className: typeof el.className === "string" ? el.className.slice(0, 300) : undefined,
+				selector: selectorOf(el).slice(0, 400),
+				text: ((el.innerText || el.textContent || "").replace(/\\s+/g, " ").trim()).slice(0, 500),
+				outerHTML: html,
+				rect: { x: r.x, y: r.y, width: r.width, height: r.height },
+			},
+		});
+	}, true);
 	Object.defineProperty(globalThis, "pi", { value: Object.freeze({ send, state, presence }), enumerable: false });
 	post({ kind: "ready" });
 })();`;

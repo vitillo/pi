@@ -24,11 +24,34 @@ export const STATE_GLOBAL = "__piWidgetState";
 /** The `channel` field of every message a framed widget posts to the view showing it. */
 export const BRIDGE_CHANNEL = "pi.html-widgets";
 
+/** Read-only DOM element metadata captured from a modified contextmenu inside a framed widget. */
+export type WidgetContextElement = {
+	readonly tag: string;
+	readonly id?: string;
+	readonly className?: string;
+	readonly selector: string;
+	readonly text: string;
+	readonly outerHTML: string;
+	readonly rect: { readonly x: number; readonly y: number; readonly width: number; readonly height: number };
+};
+
+/** Payload posted when a modified contextmenu fires inside a framed widget. */
+export type WidgetContextMenuPayload = {
+	readonly clientX: number;
+	readonly clientY: number;
+	readonly altKey: boolean;
+	readonly ctrlKey: boolean;
+	readonly shiftKey: boolean;
+	readonly metaKey: boolean;
+	readonly element: WidgetContextElement;
+};
+
 /**
  * What a framed widget posts (`frame.ts`'s script): an error it hit (`source`: its console's errors, an uncaught error
  * or rejection, a CSP violation), that it listens (`ready`), its answer to code it ran (what it returned as JSON text,
- * or what it threw), a value it sends to the agent, or a change of its state (Chord Delta's ops, checked by the
- * store), or its live value for the others (`pi.presence.set`, JSON text). Untrusted: the view checks each field.
+ * or what it threw), a value it sends to the agent, a change of its state (Chord Delta's ops, checked by the store),
+ * its live value for the others (`pi.presence.set`, JSON text), or a modified contextmenu event for host plugins.
+ * Untrusted: the view checks each field.
  */
 export type BridgeMessage =
 	| { readonly kind: "error"; readonly report: ErrorReport }
@@ -36,7 +59,8 @@ export type BridgeMessage =
 	| { readonly kind: "answer"; readonly answer: FrameAnswer }
 	| { readonly kind: "send"; readonly id: string; readonly json: string }
 	| { readonly kind: "change"; readonly id: string; readonly ops: unknown[] }
-	| { readonly kind: "presence-set"; readonly json: string };
+	| { readonly kind: "presence-set"; readonly json: string }
+	| { readonly kind: "contextmenu"; readonly payload: WidgetContextMenuPayload };
 
 /**
  * One open frame as a framed widget sees it (`pi.presence`): who, whether it is this frame, whether it is in front, its
