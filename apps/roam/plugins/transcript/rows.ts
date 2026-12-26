@@ -264,6 +264,7 @@ export function committedRows(
 	detail: Detail,
 	revealEntry?: EntryId,
 	suppressed?: ReadonlySet<string>,
+	hiddenKinds?: ReadonlySet<string>,
 ): readonly Row[] {
 	const results = new Map<string, EntryRecord>();
 	const called = new Set<string>();
@@ -359,19 +360,40 @@ export function committedRows(
 	activity.flush();
 	cache.sweep();
 	const placed = hasRequests ? placeRequestRows(rows) : rows;
-	return suppressed !== undefined && suppressed.size > 0 && detail < 3
-		? suppressSilentTurns(placed, suppressed)
+	const hasSuppressed = suppressed !== undefined && suppressed.size > 0;
+	const hasHidden = hiddenKinds !== undefined && hiddenKinds.size > 0;
+	return detail < 3 && (hasSuppressed || hasHidden)
+		? suppressSilentTurns(placed, suppressed ?? NO_NAMES, hiddenKinds ?? NO_NAMES)
 		: placed;
+}
+
+const NO_NAMES: ReadonlySet<string> = new Set();
+
+/** Whether `name` is Pi's or an external harness's codemode tool. */
+function isCodemodeTool(name: string): boolean {
+	return (
+		name === "codemode" || name.endsWith("__codemode") || name.endsWith("_codemode") || name === "crucible.codemode"
+	);
 }
 
 /** Whether `call` invokes one of `suppressed` (directly, nested in Pi codemode, or inside an external codemode script). */
 function callSuppressesTurn(call: CallRef, suppressed: ReadonlySet<string>): boolean {
-	if (call.kind !== "call") return false;
+	if (call.kind !== "call" || suppressed.size === 0) return false;
 	if (call.result !== undefined && callFailed(callStatus(call, undefined, false))) return false;
 	if (suppressed.has(call.name)) return true;
-	const nested = listedCalls(call);
-	if (nested?.some((n) => n.status !== "error" && suppressed.has(n.name))) return true;
-	if ((call.name === "codemode" || call.name.endsWith("__codemode")) && typeof call.args.code === "string") {
+	const nested =
+		listedCalls(call) ??
+		(isCodemodeTool(call.name) && call.result !== undefined
+			? (
+					call.result.model?.[0] as
+						| { details?: { calls?: readonly { name: string; status?: string }[] } }
+						| undefined
+				)?.details?.calls
+			: undefined);
+	// When `details.calls` is populated (Pi native & Crucible MCP codemode), trust it authoritatively so dead code
+	// branches referencing a suppressed tool never wipe a visible reply.
+	if (nested !== undefined) return nested.some((n) => n.status !== "error" && suppressed.has(n.name));
+	if (isCodemodeTool(call.name) && typeof call.args.code === "string") {
 		for (const tool of suppressed) {
 			if (call.args.code.includes(tool)) return true;
 		}
@@ -379,27 +401,47 @@ function callSuppressesTurn(call: CallRef, suppressed: ReadonlySet<string>): boo
 	return false;
 }
 
-/** Omits settled background turns that invoked a `suppressTurn` tool (e.g. `stay_silent`) at normal detail levels. */
-function suppressSilentTurns(rows: readonly Row[], suppressed: ReadonlySet<string>): readonly Row[] {
+/**
+ * Omits background turns that invoked a `suppressTurn` tool (e.g. `stay_silent`), as well as hidden-entry background
+ * turns that have no visible user-facing output yet (preventing live tool/thinking flicker while a background wake
+ * decides whether to reply). Never suppresses a turn triggered directly by a `user` row.
+ */
+function suppressSilentTurns(
+	rows: readonly Row[],
+	suppressed: ReadonlySet<string>,
+	hiddenKinds: ReadonlySet<string>,
+): readonly Row[] {
 	const out: Row[] = [];
 	let turn: Row[] = [];
+	let fromUser = false;
+	let fromHidden = false;
 	const flushTurn = () => {
 		if (turn.length === 0) return;
-		let silent = false;
-		for (const row of turn) {
-			if (row.kind === "activity") {
-				if (row.steps.some((s) => s.kind === "call" && callSuppressesTurn(s.call, suppressed))) {
-					silent = true;
-					break;
+		if (!fromUser) {
+			let silent = false;
+			let hasVisibleOutput = false;
+			for (const row of turn) {
+				if (row.kind === "answer" || row.kind === "results" || row.kind === "failed" || row.kind === "call") {
+					hasVisibleOutput = true;
 				}
-			} else if (row.kind === "call" || row.kind === "step") {
-				if (callSuppressesTurn(row.call, suppressed)) {
-					silent = true;
-					break;
+				if (row.kind === "activity") {
+					if (row.steps.some((s) => s.kind === "call" && callSuppressesTurn(s.call, suppressed))) {
+						silent = true;
+						break;
+					}
+				} else if (row.kind === "call" || row.kind === "step") {
+					if (callSuppressesTurn(row.call, suppressed)) {
+						silent = true;
+						break;
+					}
 				}
 			}
+			if (silent || (fromHidden && !hasVisibleOutput)) {
+				turn = [];
+				return;
+			}
 		}
-		if (!silent) out.push(...turn);
+		out.push(...turn);
 		turn = [];
 	};
 	for (const row of rows) {
@@ -411,6 +453,8 @@ function suppressSilentTurns(rows: readonly Row[], suppressed: ReadonlySet<strin
 			row.kind === "marker"
 		) {
 			flushTurn();
+			fromUser = row.kind === "user";
+			fromHidden = row.kind === "entry" && hiddenKinds.has(row.entry.kind);
 			out.push(row);
 		} else {
 			turn.push(row);
@@ -748,6 +792,7 @@ export function tailRows(
 	standalone: Standalone,
 	detail: Detail,
 	previous: readonly TailRow[],
+	hiddenKinds?: ReadonlySet<string>,
 ): readonly TailRow[] {
 	const rows: TailRow[] = [];
 	if (standalone.size > 0) {
@@ -776,15 +821,25 @@ export function tailRows(
 	const shown = answer !== undefined && showsWords(answer, previous);
 	// An answer that begins with its words stands where the run's line waited, with no line before it.
 	const line = afterKey("act", last.key);
+	const quietBackground =
+		detail < 3 && last.kind === "entry" && hiddenKinds !== undefined && hiddenKinds.has(last.entry.kind);
 	const waited = slices.busy && goesOn(last, fresh);
 	const words = detail !== 1 && parts !== undefined && shown;
 	const alone = waited && words && parts?.thinking === false;
-	if (waited && !alone) rows.push({ kind: "working", key: line, after: false, state: words ? "answered" : "going" });
+	if (waited && !alone && !quietBackground)
+		rows.push({ kind: "working", key: line, after: false, state: words ? "answered" : "going" });
 	// The answer's row comes with its first words: its thinking is the run's line's.
 	if (detail !== 1 && answer !== undefined && !committed.has(answerKey(answer)) && shown)
 		rows.push({ kind: "streaming", key: answerKey(answer), alone: alone ? line : undefined });
 	const after = answer === undefined ? undefined : afterKey("act", answerKey(answer));
-	if (slices.busy && words && (parts?.calls ?? 0) > 0 && after !== undefined && !committed.has(after))
+	if (
+		slices.busy &&
+		words &&
+		!quietBackground &&
+		(parts?.calls ?? 0) > 0 &&
+		after !== undefined &&
+		!committed.has(after)
+	)
 		rows.push({ kind: "working", key: after, after: true, state: "going" });
 	for (const input of slices.queued) {
 		if (showsQueuedInput(input)) rows.push({ kind: "queued", key: `q:${input.id}`, item: input.id });

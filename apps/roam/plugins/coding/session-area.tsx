@@ -66,6 +66,7 @@ export const SessionArea = memo(function SessionArea({
 	moves,
 	entries,
 	menu,
+	minimal,
 	things,
 	transcript,
 	extendIntoTitleBar,
@@ -75,6 +76,7 @@ export const SessionArea = memo(function SessionArea({
 	readonly moves: AreaMoves;
 	readonly entries: readonly SidePart[];
 	readonly menu: readonly SidePart[];
+	readonly minimal?: boolean;
 	readonly things: SessionThingRows;
 	readonly transcript: ReactNode;
 	readonly extendIntoTitleBar?: true;
@@ -175,7 +177,9 @@ export const SessionArea = memo(function SessionArea({
 						/>
 					);
 				})}
-				{moves.narrow ? (
+				{minimal && panes.length === 1 && focused === TRANSCRIPT ? (
+					transcript
+				) : moves.narrow ? (
 					<SessionStrip panes={panes} tabs={tabs} />
 				) : (
 					<PaneLayout

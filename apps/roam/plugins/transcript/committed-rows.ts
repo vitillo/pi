@@ -4,8 +4,8 @@
 import type { EntryId } from "@earendil-works/pi-durable";
 import type { SessionId, TableItem } from "@earendil-works/pi-roam/v1";
 import type { TranscriptItem } from "@earendil-works/pi-roam/v1/web";
-import { resultPlacement, standaloneTools, suppressedTools } from "./cards.ts";
-import type { ToolCardEntry } from "./contract.web.ts";
+import { hiddenEntryKinds, resultPlacement, standaloneTools, suppressedTools } from "./cards.ts";
+import type { EntryRendererEntry, ToolCardEntry } from "./contract.web.ts";
 import type { ConversationModel } from "./conversation-model.ts";
 import { type Detail, groupsNotes } from "./detail.ts";
 import { RowCache } from "./row-cache.ts";
@@ -19,6 +19,7 @@ import { CallCache, committedRows, type Row } from "./rows.ts";
 type Built = {
 	readonly items: readonly TranscriptItem[];
 	readonly cards: WeakRef<ReadonlyMap<string, TableItem<ToolCardEntry>>> | undefined;
+	readonly renderers: WeakRef<ReadonlyMap<string, TableItem<EntryRendererEntry>>> | undefined;
 	readonly session: SessionId;
 	readonly revealEntry: EntryId | undefined;
 	readonly rows: readonly Row[];
@@ -41,6 +42,7 @@ export function sharedRows(
 	session: SessionId,
 	detail: Detail,
 	revealEntry?: EntryId,
+	renderers?: ReadonlyMap<string, TableItem<EntryRendererEntry>>,
 ): readonly Row[] {
 	const target = groupsNotes(detail) ? revealEntry : undefined;
 	const variant = target === undefined ? "standard" : "revealed";
@@ -58,7 +60,8 @@ export function sharedRows(
 	if (
 		last !== undefined &&
 		last.items === items &&
-		sameCards(last.cards, cards) &&
+		sameRef(last.cards, cards) &&
+		sameRef(last.renderers, renderers) &&
 		last.session === session &&
 		last.revealEntry === target
 	)
@@ -73,10 +76,12 @@ export function sharedRows(
 		detail,
 		target,
 		suppressedTools(cards),
+		hiddenEntryKinds(renderers),
 	);
 	variants[variant] = {
 		items,
 		cards: cards === undefined ? undefined : new WeakRef(cards),
+		renderers: renderers === undefined ? undefined : new WeakRef(renderers),
 		session,
 		revealEntry: target,
 		rows,
@@ -85,7 +90,7 @@ export function sharedRows(
 	return rows;
 }
 
-/** Whether `kept` (a build's cards, held weakly) is `cards`: none both, or the same map, not collected since. */
-function sameCards(kept: Built["cards"], cards: ReadonlyMap<string, TableItem<ToolCardEntry>> | undefined): boolean {
-	return cards === undefined ? kept === undefined : kept?.deref() === cards;
+/** Whether `kept` (a build's map, held weakly) is `current`: none both, or the same map, not collected since. */
+function sameRef<T extends object>(kept: WeakRef<T> | undefined, current: T | undefined): boolean {
+	return current === undefined ? kept === undefined : kept?.deref() === current;
 }

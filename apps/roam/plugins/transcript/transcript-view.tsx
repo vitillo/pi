@@ -31,11 +31,18 @@ import {
 } from "react";
 import { KnownMentionsContext } from "./answer-chips.tsx";
 import { Arrivals } from "./arrivals.ts";
-import { type Standalone, standaloneTools } from "./cards.ts";
+import { hiddenEntryKinds, type Standalone, standaloneTools } from "./cards.ts";
 import column from "./column.module.css";
 import { InColumn } from "./column.tsx";
 import { sharedRows } from "./committed-rows.ts";
-import { type Quote, type ToolCardEntry, ToolCards, type TranscriptProps, useSessionSide } from "./contract.web.ts";
+import {
+	EntryRenderers,
+	type Quote,
+	type ToolCardEntry,
+	ToolCards,
+	type TranscriptProps,
+	useSessionSide,
+} from "./contract.web.ts";
 import { useConversationHold } from "./conversation-hold.ts";
 import type { ConversationModel, ConversationModels } from "./conversation-model.ts";
 import { type Detail, DetailLevel } from "./detail.ts";
@@ -362,12 +369,14 @@ function Conversation(
 	const sparse = useSyncExternalStore(model.subscribe, () => model.loadGapsManually());
 	const loadGapsManually = deferEarlier || sparse;
 	const cards = useRegistry(ToolCards);
+	const renderers = useRegistry(EntryRenderers);
 	const standalone = useMemo(() => standaloneTools(cards), [cards]);
+	const hiddenKinds = useMemo(() => hiddenEntryKinds(renderers), [renderers]);
 	const [detail] = usePreference(DetailLevel);
 	// Shared with the steps view at the same level: one build per commit.
 	const committed = useMemo(
-		() => sharedRows(model, items, cards, session, detail, revealEntry),
-		[model, items, cards, session, detail, revealEntry],
+		() => sharedRows(model, items, cards, session, detail, revealEntry, renderers),
+		[model, items, cards, session, detail, revealEntry, renderers],
 	);
 	const revealRow = useMemo(() => {
 		if (revealEntry === undefined) return undefined;
@@ -393,7 +402,7 @@ function Conversation(
 	}, [committed]);
 	// The edge row at least.
 	const last = committed.at(-1)!;
-	const tail = useTail(model.live, keys, last, standalone, detail);
+	const tail = useTail(model.live, keys, last, standalone, detail, hiddenKinds);
 	useArrivals(model, session, committed, cards);
 	const busy = useSyncExternalStore(useSliceSubscribe(model.live, "busy"), () => model.live.get("busy"));
 	// Whether the streaming answer has words: a boolean, so a token renders nothing here.
@@ -600,6 +609,7 @@ function useTail(
 	last: Row,
 	standalone: Standalone,
 	detail: Detail,
+	hiddenKinds: ReadonlySet<string>,
 ): readonly TailRow[] {
 	const previous = useRef<readonly TailRow[]>([]);
 	const subscribe = useCallback(
@@ -630,6 +640,7 @@ function useTail(
 			standalone,
 			detail,
 			previous.current,
+			hiddenKinds,
 		);
 		previous.current = rows;
 		return rows;

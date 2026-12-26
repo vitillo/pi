@@ -886,13 +886,17 @@ describe("an answer in its place", () => {
 
 describe("silent turns", () => {
 	const SUPPRESSED = new Set(["crucible__coordinator__stay_silent"]);
+	const HIDDEN = new Set(["crucible.coordinator.wake"]);
+	const wake = () => entry("crucible.coordinator.wake", undefined, { events: [] });
 
-	it("omits a settled turn that invoked a suppressTurn tool at detail 1 and 2, and keeps it at detail 3 and 4", () => {
+	it("omits a settled background turn that invoked a suppressTurn tool at detail 1 and 2, keeps it at 3 and 4, and never suppresses a user turn", () => {
 		id = 0;
 		const items = [
 			user("first"),
-			assistant([{ type: "text", text: "Visible reply." }]),
-			user("wake"),
+			assistant([call("u1", "crucible__coordinator__stay_silent")], "toolUse"),
+			result("u1"),
+			assistant([{ type: "text", text: "Visible user reply." }]),
+			wake(),
 			assistant([call("c1", "crucible__coordinator__stay_silent")], "toolUse"),
 			result("c1"),
 			assistant([{ type: "text", text: "Holding updates until the remaining threads finish." }]),
@@ -909,11 +913,12 @@ describe("silent turns", () => {
 				detail,
 				undefined,
 				SUPPRESSED,
+				HIDDEN,
 			);
 			assert.deepEqual(
 				kinds(rows),
-				["edge", "user", "answer", "user", "user", "answer"],
-				`detail ${detail} omits the silent turn's activity and answer`,
+				["edge", "user", "activity", "answer", "entry", "user", "answer"],
+				`detail ${detail} omits the background silent turn but preserves the user turn`,
 			);
 		}
 		for (const detail of [3, 4] as const) {
@@ -926,6 +931,7 @@ describe("silent turns", () => {
 				detail,
 				undefined,
 				SUPPRESSED,
+				HIDDEN,
 			);
 			assert.equal(
 				rows.filter((r) => r.kind === "answer").length,
@@ -935,16 +941,18 @@ describe("silent turns", () => {
 		}
 	});
 
-	it("suppresses a turn calling a suppressTurn tool via external codemode, unless the call errored", () => {
+	it("suppresses a background turn calling a suppressTurn tool via external codemode, unless it errored or details.calls proves it took another branch", () => {
 		id = 0;
 		const codeCall: Record<string, unknown> = {
 			type: "toolCall",
 			id: "m1",
 			name: "mcp__crucible__codemode",
-			arguments: { code: "return await tools.crucible__coordinator__stay_silent({ reason: 'holding_updates' });" },
+			arguments: {
+				code: "if (pending) return await tools.crucible__coordinator__stay_silent({}); else return 'done';",
+			},
 		};
 		const okItems = [
-			user("wake"),
+			wake(),
 			assistant([codeCall], "toolUse"),
 			result("m1"),
 			assistant([{ type: "text", text: "Holding." }]),
@@ -958,8 +966,36 @@ describe("silent turns", () => {
 			2,
 			undefined,
 			SUPPRESSED,
+			HIDDEN,
 		);
-		assert.deepEqual(kinds(okRows), ["edge", "user"]);
+		assert.deepEqual(kinds(okRows), ["edge", "entry"]);
+
+		const otherBranchResult = entry("pi.tool-result", {
+			role: "toolResult",
+			toolCallId: "m1",
+			toolName: "mcp__crucible__codemode",
+			content: [{ type: "text", text: "done" }],
+			details: { calls: [{ id: 1, name: "crucible__coordinator__read_thread", args: "{}", status: "ok" }] },
+			isError: false,
+		});
+		const keptItems = [
+			wake(),
+			assistant([codeCall], "toolUse"),
+			otherBranchResult,
+			assistant([{ type: "text", text: "Both threads finished!" }]),
+		];
+		const keptRows = committedRows(
+			keptItems,
+			new RowCache(),
+			new CallCache(),
+			NONE,
+			NO_RESULTS,
+			2,
+			undefined,
+			SUPPRESSED,
+			HIDDEN,
+		);
+		assert.deepEqual(kinds(keptRows), ["edge", "entry", "activity", "answer"]);
 
 		const errResult = entry("pi.tool-result", {
 			role: "toolResult",
@@ -969,7 +1005,7 @@ describe("silent turns", () => {
 			isError: true,
 		});
 		const errItems = [
-			user("wake"),
+			wake(),
 			assistant([codeCall], "toolUse"),
 			errResult,
 			assistant([{ type: "text", text: "Failed to stay silent." }]),
@@ -983,8 +1019,73 @@ describe("silent turns", () => {
 			2,
 			undefined,
 			SUPPRESSED,
+			HIDDEN,
 		);
-		assert.deepEqual(kinds(errRows), ["edge", "user", "activity", "answer"]);
+		assert.deepEqual(kinds(errRows), ["edge", "entry", "activity", "answer"]);
+	});
+
+	it("hides in-progress activity and live working line for a hidden-entry background wake until words stream", () => {
+		id = 0;
+		const inProgress = [wake(), assistant([call("w1", "codemode")], "toolUse"), result("w1")];
+		const rows = committedRows(
+			inProgress,
+			new RowCache(),
+			new CallCache(),
+			NONE,
+			NO_RESULTS,
+			2,
+			undefined,
+			SUPPRESSED,
+			HIDDEN,
+		);
+		assert.deepEqual(kinds(rows), ["edge", "entry"], "in-progress background tool call has no visible row yet");
+		const last = rows.at(-1)!;
+		const thinkingTail = tailRows(
+			{
+				answer: {
+					role: "assistant",
+					content: [{ type: "thinking", thinking: "evaluating wake" }],
+					timestamp: 5,
+				} as never,
+				busy: true,
+				failure: undefined,
+				compactions: undefined,
+				queued: [],
+				nested: new Map(),
+			},
+			new Set(rows.map((r) => r.key)),
+			last,
+			NONE,
+			2,
+			[],
+			HIDDEN,
+		);
+		assert.deepEqual(thinkingTail, [], "no live working/thinking line shown during hidden background wake");
+		const answeringTail = tailRows(
+			{
+				answer: {
+					role: "assistant",
+					content: [{ type: "text", text: "Both threads finished." }],
+					timestamp: 5,
+				} as never,
+				busy: true,
+				failure: undefined,
+				compactions: undefined,
+				queued: [],
+				nested: new Map(),
+			},
+			new Set(rows.map((r) => r.key)),
+			last,
+			NONE,
+			2,
+			[],
+			HIDDEN,
+		);
+		assert.deepEqual(
+			answeringTail.map((r) => r.kind),
+			["streaming"],
+			"streaming answer shows cleanly once words start",
+		);
 	});
 });
 

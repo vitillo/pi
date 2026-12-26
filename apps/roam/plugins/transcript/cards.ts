@@ -8,6 +8,7 @@ import type {
 	CallStatus,
 	CardArgs,
 	CardCall,
+	EntryRendererEntry,
 	Label,
 	NestedCall,
 	ToolCall,
@@ -355,6 +356,20 @@ export function suppressedTools(cards: ReadonlyMap<string, TableItem<ToolCardEnt
 		if (item.value.card.suppressTurn === true) names.push(item.value.tool);
 	}
 	return names.length === 0 ? NO_SUPPRESSED : new Set(names);
+}
+
+/** No hidden entry kinds. */
+const NO_HIDDEN_ENTRIES: ReadonlySet<string> = new Set();
+
+/** Entry kinds whose `entryRenderer` sets `hidden: true` (invisible background triggers at normal detail levels). */
+export function hiddenEntryKinds(
+	renderers: ReadonlyMap<string, TableItem<EntryRendererEntry>> | undefined,
+): ReadonlySet<string> {
+	const kinds: string[] = [];
+	for (const item of renderers?.values() ?? []) {
+		if (item.value.hidden === true) kinds.push(item.value.kind);
+	}
+	return kinds.length === 0 ? NO_HIDDEN_ENTRIES : new Set(kinds);
 }
 
 /** No script's call shows a result. */

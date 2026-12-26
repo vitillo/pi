@@ -91,19 +91,19 @@ import { useShownThings } from "./shown-things.ts";
 const FramePlace = createContext<"app" | "placed">("app");
 
 /** Session `session`'s frame placed by another app: `SessionFrame`'s implementation (see the file's head). */
-export function PlacedSessionFrame({ session }: SessionFrameProps) {
+export function PlacedSessionFrame({ session, minimal }: SessionFrameProps) {
 	// Keyed by its session: another session starts at its main conversation's transcript.
-	return <Placed key={session} session={session} />;
+	return <Placed key={session} minimal={minimal} session={session} />;
 }
 
 /** The frame over a route of its own: its moves change only its piece, which no address holds. */
-function Placed({ session }: SessionFrameProps) {
+function Placed({ session, minimal }: SessionFrameProps) {
 	const [piece, setPiece] = useState<readonly string[]>([]);
 	const route = useHostedRoute(codingRoute, piece, setPiece);
 	return (
 		<FramePlace.Provider value="placed">
 			<div className={styles.placed}>
-				<RoutedSessionFrame route={route} session={session} />
+				<RoutedSessionFrame minimal={minimal} route={route} session={session} />
 			</div>
 		</FramePlace.Provider>
 	);
@@ -119,9 +119,11 @@ const NO_READ = [] as const;
 export function RoutedSessionFrame({
 	session,
 	route,
+	minimal,
 }: {
 	readonly session: SessionId;
 	readonly route: ViewRoute<CodingRoute>;
+	readonly minimal?: boolean;
 }) {
 	const held = useWorkspace(session, NO_READ);
 	const entries = useRegistry(SessionParts);
@@ -182,6 +184,7 @@ export function RoutedSessionFrame({
 					key={frame.key}
 					main={main}
 					message={addressed}
+					minimal={minimal}
 					parts={parts}
 					route={areaRoute}
 					session={session}
@@ -212,6 +215,7 @@ const FrameBody = memo(function FrameBody({
 	main,
 	area,
 	message,
+	minimal,
 }: {
 	readonly session: SessionId;
 	readonly parts: FrameParts;
@@ -219,6 +223,7 @@ const FrameBody = memo(function FrameBody({
 	readonly main: ConversationKey | undefined;
 	readonly area: StoredArea;
 	readonly message: Extract<CodingRoute, { kind: "message" }> | undefined;
+	readonly minimal?: boolean;
 }) {
 	const moves = useAreaMoves(route, parts.side, area);
 	const placed = useContext(FramePlace) === "placed";
@@ -310,7 +315,9 @@ const FrameBody = memo(function FrameBody({
 			<SessionSideProvider value={moves.side}>
 				<div className={styles.frame} data-coding-session={session}>
 					{placed ? (
-						<SessionHeader conversation={main} items={parts.header} session={session} things={thingsButton} />
+						minimal ? null : (
+							<SessionHeader conversation={main} items={parts.header} session={session} things={thingsButton} />
+						)
 					) : (
 						<SessionTitle session={session} />
 					)}
@@ -320,6 +327,7 @@ const FrameBody = memo(function FrameBody({
 							entries={parts.side}
 							extendIntoTitleBar={placed ? undefined : true}
 							menu={parts.menu}
+							minimal={minimal}
 							moves={moves}
 							session={session}
 							things={things}

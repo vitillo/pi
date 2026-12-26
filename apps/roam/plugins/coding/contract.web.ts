@@ -234,8 +234,8 @@ export type StartComposerProps = {
  */
 export const StartComposer = codingWeb.component<StartComposerProps>("start-composer");
 
-/** What `SessionFrame` takes: the session it shows. */
-export type SessionFrameProps = { readonly session: SessionId };
+/** What `SessionFrame` takes: the session it shows. `minimal` omits the embedded header and single-tab strip. */
+export type SessionFrameProps = { readonly session: SessionId; readonly minimal?: boolean };
 
 /**
  * The coding app's session frame (`session-frame.tsx`) for another app's pane: the header, the area with its side views,
