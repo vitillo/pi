@@ -273,6 +273,21 @@
 	padding-inline: 0;
 }
 
+/* A full-bleed hosted workspace view (e.g. a 2-column chat + side panel) fills the main area edge-to-edge
+ * directly below the title row with no outer inset padding or trailing scroll gutter. */
+.inset:has([data-coding-full-bleed]) {
+	padding: 0;
+}
+
+.inset:has([data-coding-full-bleed]) :is(.screen, .hosted) {
+	--hosted-gutter: 0px;
+}
+
+.titleRow:has(+ .inset [data-coding-full-bleed]) {
+	border-block-end: min(var(--title-row-block-size, 0px), var(--semantic-dimension-border-width-default)) solid
+		var(--semantic-color-border-secondary);
+}
+
 /* The window's title row's room at the top of a screen or the rail, as tall as the row the chrome publishes (none
  * where it draws its own bar): empty, and the window drags from it (`--app-region`, the host bridge's stand-in for CSS
  * `app-region`, inherited: on this element alone, never on the screen around its content). */
