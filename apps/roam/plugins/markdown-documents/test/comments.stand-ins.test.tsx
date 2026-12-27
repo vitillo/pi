@@ -572,4 +572,47 @@ describe("the highlights of comments not sent", () => {
 			Reflect.deleteProperty(globalThis, "Highlight");
 		}
 	});
+
+	it("marks the passage being commented on while the form is open, and clears it on Escape or Ctrl+Enter", async () => {
+		const highlights = new Map<string, Set<Range>>();
+		try {
+			const v = await opened();
+			Object.defineProperty(globalThis.CSS, "highlights", { value: highlights, configurable: true });
+			Object.defineProperty(globalThis, "Highlight", { value: Set, configurable: true, writable: true });
+			select(0, 5, 19);
+			await waitFor(() => assert.ok(document.querySelector("[data-markdown-documents-comment]") !== null));
+			await v.page.user.click(document.querySelector<HTMLElement>("[data-markdown-documents-comment]")!);
+			const field = await waitFor(
+				() => document.querySelector<HTMLTextAreaElement>("[data-markdown-documents-comment-text]")!,
+			);
+			const writing = () => [...(highlights.get("pi-markdown-documents-writing") ?? [])].map((r) => r.toString());
+			await waitFor(() => assert.deepEqual(writing(), ["the first step"]));
+			fireEvent.keyDown(field, { key: "Escape" });
+			await waitFor(() => assert.ok(document.querySelector("[data-markdown-documents-comment-form]") === null));
+			await waitFor(() => assert.deepEqual(writing(), []));
+			// Open again and submit with Ctrl+Enter; then collapse and expand the tray.
+			select(0, 5, 19);
+			await waitFor(() => assert.ok(document.querySelector("[data-markdown-documents-comment]") !== null));
+			await v.page.user.click(document.querySelector<HTMLElement>("[data-markdown-documents-comment]")!);
+			const field2 = await waitFor(
+				() => document.querySelector<HTMLTextAreaElement>("[data-markdown-documents-comment-text]")!,
+			);
+			fireEvent.change(field2, { target: { value: "Submitted via shortcut" } });
+			fireEvent.keyDown(field2, { key: "Enter", ctrlKey: true });
+			await waitFor(() => assert.equal(listed(), 1));
+			assert.equal(document.querySelectorAll("[data-markdown-documents-draft]").length, 1);
+			const toggle = document.querySelector<HTMLButtonElement>(
+				"[data-markdown-documents-comments] button[aria-expanded]",
+			)!;
+			await v.page.user.click(toggle);
+			await waitFor(() => assert.equal(document.querySelectorAll("[data-markdown-documents-draft]").length, 0));
+			assert.ok(document.querySelector("[data-markdown-documents-comments-send]") !== null, "Send stays reachable");
+			await v.page.user.click(toggle);
+			await waitFor(() => assert.equal(document.querySelectorAll("[data-markdown-documents-draft]").length, 1));
+			assert.deepEqual(v.page.errors, []);
+		} finally {
+			Reflect.deleteProperty(globalThis.CSS, "highlights");
+			Reflect.deleteProperty(globalThis, "Highlight");
+		}
+	});
 });

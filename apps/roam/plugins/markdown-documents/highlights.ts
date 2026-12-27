@@ -15,7 +15,10 @@ import { BLOCK, BLOCK_END, matchAt, spaced } from "./source-range.ts";
 export type Mark = { readonly start: number; readonly end: number; readonly selected: string };
 
 /** The highlight's name, which `documents.module.css` styles (`::highlight(pi-markdown-documents-comments)`). */
-const NAME = "pi-markdown-documents-comments";
+export const COMMENTS_HIGHLIGHT = "pi-markdown-documents-comments";
+
+/** The highlight for the passage currently being commented on (`::highlight(pi-markdown-documents-writing)`). */
+export const WRITING_HIGHLIGHT = "pi-markdown-documents-writing";
 
 /**
  * Highlights `comments`' words in `content` while it shows them (none: nothing highlighted), found again once `drawn`,
@@ -26,6 +29,7 @@ export function useCommentHighlights(
 	content: RefObject<HTMLElement | null>,
 	comments: readonly Mark[],
 	drawn: string | undefined,
+	name = COMMENTS_HIGHLIGHT,
 ): void {
 	useLayoutEffect(() => {
 		const element = content.current;
@@ -39,14 +43,24 @@ export function useCommentHighlights(
 			const range = rangeOf(element, markers, drawn, comment);
 			return range === undefined ? [] : [range];
 		});
-		const highlight = CSS.highlights.get(NAME) ?? new Highlight();
-		CSS.highlights.set(NAME, highlight);
+		const highlight = CSS.highlights.get(name) ?? new Highlight();
+		CSS.highlights.set(name, highlight);
 		for (const range of ranges) highlight.add(range);
 		return () => {
 			for (const range of ranges) highlight.delete(range);
-			if (highlight.size === 0 && CSS.highlights.get(NAME) === highlight) CSS.highlights.delete(NAME);
+			if (highlight.size === 0 && CSS.highlights.get(name) === highlight) CSS.highlights.delete(name);
 		};
-	}, [content, comments, drawn]);
+	}, [content, comments, drawn, name]);
+}
+
+/** Scrolls `mark`'s passage inside `content` into view, if it is still drawn in `drawn`. */
+export function scrollToMark(content: HTMLElement | null, mark: Mark | undefined, drawn: string): void {
+	if (content === null || mark === undefined) return;
+	const markers = [...content.querySelectorAll(`[${BLOCK}]`)];
+	const range = rangeOf(content, markers, drawn, mark);
+	if (range === undefined) return;
+	const target = range.startContainer instanceof Element ? range.startContainer : range.startContainer.parentElement;
+	target?.scrollIntoView({ behavior: "smooth", block: "center" });
 }
 
 /**

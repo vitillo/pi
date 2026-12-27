@@ -14,6 +14,7 @@ import { Button, Text } from "@earendil-works/elanor-react";
 import type { TextAnchor } from "@earendil-works/pi-roam/v1";
 import {
 	type Access,
+	ChatBubbleIcon,
 	ErrorLine,
 	slotOf,
 	TextEditor,
@@ -29,6 +30,7 @@ import {
 	memo,
 	type ReactNode,
 	type RefObject,
+	useCallback,
 	useDeferredValue,
 	useLayoutEffect,
 	useMemo,
@@ -36,11 +38,18 @@ import {
 	useState,
 } from "react";
 import { CommentDrafts, type DraftComments, draftsOf } from "./comment-drafts.ts";
-import { CommentForm, CommentsPanel, useSelectedRange } from "./comments.tsx";
+import {
+	CommentForm,
+	CommentsPanel,
+	offerStyle,
+	type SelectedRange,
+	type SelectionBox,
+	useSelectedRange,
+} from "./comments.tsx";
 import { COMMENTS_MAX, type DocumentId, type DocumentKind, DocumentText } from "./contract.ts";
 import styles from "./documents.module.css";
 import { DocumentEditing } from "./editing.ts";
-import { type Mark, useCommentHighlights } from "./highlights.ts";
+import { type Mark, scrollToMark, useCommentHighlights, WRITING_HIGHLIGHT } from "./highlights.ts";
 import { type OpenText, type Shown, useShownText } from "./live-text.ts";
 import { messages } from "./messages.ts";
 import { type Placement, usePlacedComments } from "./placed-comments.ts";
@@ -73,7 +82,7 @@ export function DocumentScreen({ thing, held }: ThingViewProps<typeof DocumentKi
 	}
 }
 
-/** The open document: read or edited, the comments not sent yet above it in both modes. */
+/** The open document: read or edited, the comments not sent yet docked at the bottom in both modes. */
 function Document({
 	document,
 	read,
@@ -98,12 +107,13 @@ function Document({
 	const [unsaved, setUnsaved] = useState(false);
 	const change = (next: (now: DraftComments | null) => DraftComments | null) =>
 		setUnsaved(!commentSlot.set(next(commentSlot.read())));
-	const panel =
+	const panelOf = (onJump?: (index: number) => void) =>
 		comments === null ? null : (
 			<CommentsPanel
 				current={commentSlot.read}
 				drafts={comments}
 				onChange={change}
+				onJump={onJump}
 				placements={placements}
 				read={read}
 				session={session}
@@ -112,13 +122,13 @@ function Document({
 		);
 	// Write withdrawn while editing reads the text again; the mode is kept for when it comes back.
 	if (editing && writable && write !== undefined)
-		return <Editing onDone={() => modes.set(false)} panel={panel} text={text} write={write} />;
+		return <Editing onDone={() => modes.set(false)} panel={panelOf()} text={text} write={write} />;
 	return (
 		<Reader
 			comments={comments}
 			onChange={change}
 			onEdit={writable ? () => modes.set(true) : undefined}
-			panel={panel}
+			panelOf={panelOf}
 			placements={placements}
 			session={session}
 			shown={shown}
@@ -126,16 +136,20 @@ function Document({
 	);
 }
 
-/** A comment being written: its anchor in the live text and its place in the Markdown drawn when it was started. */
-type Writing = { readonly anchor: TextAnchor; readonly range: SourceRange };
+/** A comment being written: its anchor in the live text, its place in the Markdown, and its box in the stage. */
+type Writing = {
+	readonly anchor: TextAnchor;
+	readonly range: SourceRange;
+	readonly box: SelectionBox | undefined;
+};
 
-/** The live text rendered, Comment on a selection, Edit for a writer (`onEdit`). */
+/** The live text rendered, floating Comment and popover beside a selection, Edit for a writer (`onEdit`). */
 function Reader({
 	session,
 	shown,
 	comments,
 	placements,
-	panel,
+	panelOf,
 	onChange,
 	onEdit,
 }: {
@@ -143,7 +157,7 @@ function Reader({
 	readonly shown: Shown;
 	readonly comments: DraftComments | null;
 	readonly placements: readonly Placement[];
-	readonly panel: ReactNode;
+	readonly panelOf: (onJump: (index: number) => void) => ReactNode;
 	readonly onChange: (next: (now: DraftComments | null) => DraftComments | null) => void;
 	readonly onEdit: (() => void) | undefined;
 }) {
@@ -154,12 +168,13 @@ function Reader({
 	// What is drawn: the text before `latest` for one layout, so the reader's place is noted on it first.
 	const [drawn, setDrawn] = useState(latest);
 	const reading = drawn !== latest;
+	const stage = useRef<HTMLDivElement>(null);
 	const content = useRef<HTMLDivElement>(null);
 	useReadingPlace(content, drawn.markdown, reading);
 	useLayoutEffect(() => {
 		if (reading) setDrawn(latest);
 	}, [reading, latest]);
-	const selected = useSelectedRange(content, reading ? undefined : drawn.markdown);
+	const selected = useSelectedRange(content, stage, reading ? undefined : drawn.markdown);
 	const [writing, setWriting] = useState<Writing>();
 	// Comments go on the text drawn only while it is the session's text now (its offsets are the anchor's), at most what
 	// one send carries, none while a send of them is out.
@@ -168,8 +183,12 @@ function Reader({
 	const commentable = current && selected !== undefined && writing === undefined && takes(comments);
 	// Whether the comment being written couldn't be added (the comments changed in another pane meanwhile).
 	const [refusedAdd, setRefusedAdd] = useState(false);
-	const start = (range: SourceRange) =>
-		setWriting({ anchor: session.anchor(drawn.source(range.start), drawn.source(range.end)), range });
+	const start = ({ range, box }: SelectedRange) =>
+		setWriting({ anchor: session.anchor(drawn.source(range.start), drawn.source(range.end)), range, box });
+	const cancel = useCallback(() => {
+		setRefusedAdd(false);
+		setWriting(undefined);
+	}, []);
 	const add = ({ anchor, range }: Writing, words: string) => {
 		// To the comments as they are now (another pane may have changed them): where they can't take it, the form stays
 		// with its words and says why, and the comments stay as they are.
@@ -186,28 +205,34 @@ function Reader({
 		content.current?.ownerDocument.getSelection()?.removeAllRanges();
 	};
 	const marks = useMemo(() => marksOf(comments, placements, drawn), [comments, placements, drawn]);
+	const writingMarks = useMemo<readonly Mark[]>(() => (writing === undefined ? NO_MARKS : [writing.range]), [writing]);
+	const jump = useCallback(
+		(index: number) => {
+			const comment = comments?.comments[index];
+			const placement = placements[index];
+			if (comment === undefined || placement?.kind !== "range") return;
+			scrollToMark(
+				content.current,
+				{ start: drawn.rendered(placement.from), end: drawn.rendered(placement.to), selected: comment.selected },
+				drawn.markdown,
+			);
+		},
+		[comments, placements, drawn],
+	);
+	const offerClass =
+		selected?.box === undefined
+			? `${styles.comment} ${styles.offer} ${styles.offerFallback}`
+			: selected.box.offerAbove
+				? `${styles.comment} ${styles.offer} ${styles.offerAbove}`
+				: `${styles.comment} ${styles.offer}`;
 	return (
 		<div
 			className={styles.view}
 			data-markdown-documents-selected={selected === undefined ? undefined : ""}
 			data-markdown-documents-view=""
 		>
-			<div className={styles.bar}>
-				{commentable ? (
-					<Button
-						className={styles.comment}
-						data-markdown-documents-comment=""
-						density="compact"
-						hierarchy="tertiary"
-						onClick={() => start(selected)}
-						// The selection stays while the button is pressed: a press would collapse it first.
-						onMouseDown={keepSelection}
-						onPointerDown={keepSelection}
-					>
-						{t("comment")}
-					</Button>
-				) : null}
-				{onEdit === undefined ? null : (
+			{onEdit === undefined ? null : (
+				<div className={styles.bar}>
 					<Button
 						className={styles.quiet}
 						data-markdown-documents-edit=""
@@ -217,21 +242,36 @@ function Reader({
 					>
 						{t("edit")}
 					</Button>
+				</div>
+			)}
+			<div className={styles.stage} ref={stage}>
+				<Body content={content} drawn={drawn} marks={marks} reading={reading} writingMarks={writingMarks} />
+				{commentable ? (
+					<Button
+						className={offerClass}
+						data-markdown-documents-comment=""
+						density="compact"
+						onClick={() => start(selected)}
+						// The selection stays while the button is pressed: a press would collapse it first.
+						onMouseDown={keepSelection}
+						onPointerDown={keepSelection}
+						style={offerStyle(selected.box)}
+					>
+						<ChatBubbleIcon />
+						{t("comment")}
+					</Button>
+				) : null}
+				{writing === undefined ? null : (
+					<CommentForm
+						box={writing.box}
+						onAdd={(words) => add(writing, words)}
+						onCancel={cancel}
+						range={writing.range}
+						refused={refusedAdd ? t("cannotAdd") : undefined}
+					/>
 				)}
 			</div>
-			{writing === undefined ? null : (
-				<CommentForm
-					onAdd={(words) => add(writing, words)}
-					onCancel={() => {
-						setRefusedAdd(false);
-						setWriting(undefined);
-					}}
-					range={writing.range}
-					refused={refusedAdd ? t("cannotAdd") : undefined}
-				/>
-			)}
-			{panel}
-			<Body content={content} drawn={drawn} marks={marks} reading={reading} />
+			{panelOf(jump)}
 		</div>
 	);
 }
@@ -264,14 +304,17 @@ function Body({
 	reading,
 	content,
 	marks,
+	writingMarks,
 }: {
 	readonly drawn: RenderedText;
 	readonly reading: boolean;
 	readonly content: RefObject<HTMLDivElement | null>;
 	readonly marks: readonly Mark[];
+	readonly writingMarks: readonly Mark[];
 }) {
 	const { t } = useMessages(messages);
 	useCommentHighlights(content, marks, drawn.markdown);
+	useCommentHighlights(content, writingMarks, drawn.markdown, WRITING_HIGHLIGHT);
 	return (
 		<div aria-busy={reading} className={styles.text} data-markdown-documents-text="" data-selectable="" ref={content}>
 			{drawn.markdown === "" ? (
@@ -305,8 +348,8 @@ const Blocks = memo(function Blocks({ markdown }: { readonly markdown: string })
 });
 
 /**
- * The live editor over the text, the comments not sent yet above it, and Done: back to reading once every edit made is
- * the owner's (an edit refused for good says why under the editor, taken back, and Done stays).
+ * The live editor over the text, the comments not sent yet docked below it, and Done: back to reading once every edit
+ * made is the owner's (an edit refused for good says why under the editor, taken back, and Done stays).
  */
 function Editing({
 	text,
@@ -337,8 +380,8 @@ function Editing({
 					{t("done")}
 				</Button>
 			</div>
-			{panel}
 			<TextEditor className={styles.source} label={t("source")} language="markdown" text={text} />
+			{panel}
 		</div>
 	);
 }

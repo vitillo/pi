@@ -4,25 +4,61 @@
  */
 
 .view {
+	position: relative;
 	display: flex;
 	flex: 1;
 	flex-direction: column;
 	gap: var(--semantic-dimension-space-gap-small);
-	min-block-size: 0;
+	min-block-size: 100%;
 	min-inline-size: 0;
 }
 
-/* Sticks at the scroller's top: Comment shows for a selection however far down the reader is. */
+/* Sticks at the scroller's top: Edit and Done stay reachable however far down the reader is. */
 .bar {
 	position: sticky;
 	inset-block-start: 0;
-	z-index: 1;
+	z-index: 2;
 	background-color: var(--semantic-color-background-canvas);
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
 	justify-content: flex-end;
 	gap: var(--semantic-dimension-space-gap-small);
+}
+
+/* The document's reading area, over which the Comment button and popover anchor beside the selected text. */
+.stage {
+	position: relative;
+	flex: 1;
+	min-block-size: 0;
+	min-inline-size: 0;
+}
+
+/* Floating Comment button anchored right beside the selected passage. */
+.offer {
+	position: absolute;
+	z-index: 3;
+	transform: translateX(-50%);
+	box-shadow:
+		0 4px 14px rgb(0 0 0 / 0.22),
+		0 1px 3px rgb(0 0 0 / 0.12);
+}
+
+.offerAbove {
+	transform: translate(-50%, -100%);
+}
+
+.offerFallback {
+	position: static;
+	transform: none;
+	box-shadow: none;
+}
+
+/* A phone's own selection handles hang under the selected text. */
+@media (pointer: coarse) {
+	.offer:not(.offerAbove):not(.offerFallback) {
+		margin-block-start: var(--semantic-dimension-space-gap-medium);
+	}
 }
 
 .quiet {
@@ -71,16 +107,92 @@
 	margin-block-start: 0;
 }
 
-/* A comment's form and the comments not sent yet: a column above the document. */
-.form,
-.panel {
+/* Floating comment composer popover anchored beside the selected passage: never shifts or scrolls the document. */
+.popover {
+	--popover-width: min(26rem, calc(100% - 1.5rem));
+	position: absolute;
+	z-index: 4;
+	box-sizing: border-box;
+	inline-size: var(--popover-width);
+	display: flex;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-small);
+	padding: var(--semantic-dimension-space-padding-medium);
+	background-color: var(--semantic-color-background-surface);
+	border: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-primary);
+	border-radius: var(--semantic-dimension-radius-medium);
+	box-shadow:
+		0 10px 30px rgb(0 0 0 / 0.28),
+		0 2px 8px rgb(0 0 0 / 0.14);
+}
+
+.popoverAbove {
+	transform: translateY(-100%);
+}
+
+.popoverFallback {
+	position: static;
+	inline-size: 100%;
+	max-inline-size: var(--semantic-dimension-size-max-width-text);
+	box-shadow: none;
+}
+
+/* Sticky bottom tray for unsent comments: stays reachable while reading without shifting text above. */
+.tray {
+	position: sticky;
+	inset-block-end: 0;
+	z-index: 2;
+	margin-block-start: auto;
+	background-color: var(--semantic-color-background-surface);
+	border-block-start: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-secondary);
+	box-shadow: 0 -4px 16px rgb(0 0 0 / 0.12);
+	padding: var(--semantic-dimension-space-padding-small) var(--semantic-dimension-space-padding-medium)
+		var(--semantic-dimension-space-padding-medium);
+}
+
+.trayInner {
 	display: flex;
 	flex-direction: column;
 	gap: var(--semantic-dimension-space-gap-small);
 	max-inline-size: var(--semantic-dimension-size-max-width-text);
-	padding: var(--semantic-dimension-space-padding-small);
-	border: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-secondary);
-	border-radius: var(--semantic-dimension-radius-medium);
+	inline-size: 100%;
+	margin-inline: auto;
+}
+
+.trayHead {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--semantic-dimension-space-gap-small);
+}
+
+.trayToggle {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-x-small);
+	padding: 0;
+	border: 0;
+	background: none;
+	color: var(--semantic-color-text-secondary);
+	font: inherit;
+	cursor: pointer;
+}
+
+@media (hover: hover) {
+	.trayToggle:hover {
+		color: var(--semantic-color-text-primary);
+	}
+}
+
+.jump {
+	padding: 0;
+	border: 0;
+	background: none;
+	color: inherit;
+	font: inherit;
+	text-align: start;
+	cursor: pointer;
 }
 
 .actions {
@@ -90,17 +202,26 @@
 	gap: var(--semantic-dimension-space-gap-small);
 }
 
-/* A comment's selected words, set off from what it says. */
+/* A comment's selected words, set off from what it says: capped to three lines so long quotes stay compact. */
 .quote {
+	display: -webkit-box;
+	overflow: hidden;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 3;
 	padding-inline-start: var(--semantic-dimension-space-padding-small);
-	border-inline-start: var(--semantic-dimension-border-width-medium) solid var(--semantic-color-border-secondary);
+	border-inline-start: var(--semantic-dimension-border-width-medium) solid var(--semantic-color-border-warning);
 	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-secondary);
+	overflow-wrap: anywhere;
 }
 
 .drafts {
 	display: flex;
 	flex-direction: column;
 	gap: var(--semantic-dimension-space-gap-small);
+	max-block-size: min(12rem, 30dvh);
+	overflow-y: auto;
+	overscroll-behavior: contain;
 	margin: 0;
 	padding: 0;
 	list-style: none;
@@ -125,6 +246,11 @@
 /* The words of the comments not sent yet, where the document shows them. */
 ::highlight(pi-markdown-documents-comments) {
 	background-color: var(--semantic-color-background-fill-ghost-warning-hover);
+}
+
+/* The passage currently being commented on while the popover is open. */
+::highlight(pi-markdown-documents-writing) {
+	background-color: var(--semantic-color-background-fill-secondary-warning);
 }
 
 /* A person's comments in the transcript: the document's chip over the comments. */

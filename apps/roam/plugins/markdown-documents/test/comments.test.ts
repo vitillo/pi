@@ -30,6 +30,15 @@ describe("a person's comments, in a browser", { skip: BROWSER_SKIP }, () => {
 			}
 		});
 	}
+
+	it("opens the comment form beside a mid-document selection without scrolling or shifting the reader's place", async () => {
+		const w = await hooksWorld({ viewport: DESKTOP, colorScheme: "light" });
+		try {
+			await commentedMidDocument(w);
+		} finally {
+			await closeChecked(w);
+		}
+	});
 });
 
 /** The case, on world `w` at `width`. */
@@ -93,5 +102,78 @@ async function commented(w: HooksWorld, width: string): Promise<void> {
 	assert.equal(
 		await w.value(`document.querySelector("[data-markdown-documents-comments]").dataset.markdownDocumentsComments`),
 		"1",
+	);
+}
+
+/** Commenting mid-document in a scrollable host keeps scrollTop and the selected paragraph's offset intact. */
+async function commentedMidDocument(w: HooksWorld): Promise<void> {
+	const paragraphs = Array.from(
+		{ length: 50 },
+		(_, i) => `Paragraph ${i}: the quick brown fox jumps over the lazy dog.`,
+	);
+	const document = await w.page.server.host.root(
+		async (ctx) =>
+			(
+				await makeThing(
+					await ctx.get(Things, {}),
+					DocumentKind,
+					{ name: "Long", workspace: w.team, input: { markdown: paragraphs.join("\n\n") }, by: BY },
+					ctx,
+				)
+			).thing,
+		context,
+	);
+	await w.probe("view", { w: w.team, t: document, part: DocumentView });
+	await w.shows("[data-markdown-documents-text] p");
+	const before = (await w.value(`(() => {
+		const host = document.querySelector("[data-host]");
+		host.style.height = "460px";
+		host.style.overflowY = "auto";
+		const target = [...document.querySelectorAll("[data-markdown-documents-text] p")][25];
+		host.scrollTop += target.getBoundingClientRect().top - host.getBoundingClientRect().top - 100;
+		const range = document.createRange();
+		range.setStart(target.firstChild, 14);
+		range.setEnd(target.firstChild, 33);
+		const selection = document.getSelection();
+		selection.removeAllRanges();
+		selection.addRange(range);
+		return {
+			scrollTop: Math.round(host.scrollTop),
+			targetTop: Math.round(target.getBoundingClientRect().top - host.getBoundingClientRect().top),
+		};
+	})()`)) as { scrollTop: number; targetTop: number };
+	await w.shows("[data-markdown-documents-comment]");
+	await w.page.browser.click("[data-markdown-documents-comment]");
+	await w.shows("[data-markdown-documents-comment-form]");
+	const during = (await w.value(`(() => {
+		const host = document.querySelector("[data-host]");
+		const target = [...document.querySelectorAll("[data-markdown-documents-text] p")][25];
+		const form = document.querySelector("[data-markdown-documents-comment-form]");
+		return {
+			scrollTop: Math.round(host.scrollTop),
+			targetTop: Math.round(target.getBoundingClientRect().top - host.getBoundingClientRect().top),
+			formTop: Math.round(form.getBoundingClientRect().top - host.getBoundingClientRect().top),
+			focused: document.activeElement === document.querySelector("[data-markdown-documents-comment-text]"),
+		};
+	})()`)) as { scrollTop: number; targetTop: number; formTop: number; focused: boolean };
+	assert.ok(Math.abs(during.scrollTop - before.scrollTop) <= 1, "opening CommentForm does not scroll the document");
+	assert.ok(Math.abs(during.targetTop - before.targetTop) <= 1, "opening CommentForm does not shift the paragraph");
+	assert.ok(during.formTop >= before.targetTop && during.formTop < 460, "CommentForm opens beside the selection");
+	assert.equal(during.focused, true, "textarea receives focus without scrolling");
+	await w.page.browser.type("[data-markdown-documents-comment-text]", "Looks good");
+	await w.page.browser.click("[data-markdown-documents-comment-add]");
+	await w.shows('[data-markdown-documents-comments="1"]');
+	const after = (await w.value(`(() => {
+		const host = document.querySelector("[data-host]");
+		const target = [...document.querySelectorAll("[data-markdown-documents-text] p")][25];
+		return {
+			scrollTop: Math.round(host.scrollTop),
+			targetTop: Math.round(target.getBoundingClientRect().top - host.getBoundingClientRect().top),
+		};
+	})()`)) as { scrollTop: number; targetTop: number };
+	assert.ok(Math.abs(after.scrollTop - before.scrollTop) <= 1, "adding a comment does not scroll the document");
+	assert.ok(
+		Math.abs(after.targetTop - before.targetTop) <= 1,
+		"mounting the sticky tray does not shift the paragraph",
 	);
 }

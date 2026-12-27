@@ -56,7 +56,7 @@ export function useReadingPlace(
 }
 
 /** The nearest element around `element` that scrolls vertically, if any. */
-function scrollerOf(element: HTMLElement): HTMLElement | undefined {
+export function scrollerOf(element: HTMLElement): HTMLElement | undefined {
 	for (let parent = element.parentElement; parent !== null; parent = parent.parentElement) {
 		const { overflowY } = getComputedStyle(parent);
 		if (overflowY === "auto" || overflowY === "scroll") return parent;
