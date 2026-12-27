@@ -8,7 +8,7 @@
 
 .view {
 	container-type: inline-size;
-	/* A pane's body is no flex container: without a height here the frame falls back to an iframe's 150px. */
+	/* For a place that is no flex container (`flex` does nothing there). */
 	block-size: 100%;
 	display: flex;
 	flex: 1;
@@ -74,10 +74,12 @@
 	border: 0;
 }
 
+/* Out of flow, so its size is its stage's as laid out. In flow, 100% of a place with only a least height (a session's
+ * pane) is no height, and the frame falls back to an iframe's own 150px. */
 .fill {
-	flex: 1;
+	position: absolute;
+	inset: 0;
 	block-size: 100%;
-	min-block-size: 0;
 }
 
 /* The frame and, once opened, its comments: beside it, or under it in a narrow pane. */
