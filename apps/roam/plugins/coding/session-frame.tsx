@@ -91,19 +91,19 @@ import { useShownThings } from "./shown-things.ts";
 const FramePlace = createContext<"app" | "placed">("app");
 
 /** Session `session`'s frame placed by another app: `SessionFrame`'s implementation (see the file's head). */
-export function PlacedSessionFrame({ session, minimal }: SessionFrameProps) {
+export function PlacedSessionFrame({ session, minimal, steerOnly }: SessionFrameProps) {
 	// Keyed by its session: another session starts at its main conversation's transcript.
-	return <Placed key={session} minimal={minimal} session={session} />;
+	return <Placed key={session} minimal={minimal} session={session} steerOnly={steerOnly} />;
 }
 
 /** The frame over a route of its own: its moves change only its piece, which no address holds. */
-function Placed({ session, minimal }: SessionFrameProps) {
+function Placed({ session, minimal, steerOnly }: SessionFrameProps) {
 	const [piece, setPiece] = useState<readonly string[]>([]);
 	const route = useHostedRoute(codingRoute, piece, setPiece);
 	return (
 		<FramePlace.Provider value="placed">
 			<div className={styles.placed}>
-				<RoutedSessionFrame minimal={minimal} route={route} session={session} />
+				<RoutedSessionFrame minimal={minimal} route={route} session={session} steerOnly={steerOnly} />
 			</div>
 		</FramePlace.Provider>
 	);
@@ -120,10 +120,12 @@ export function RoutedSessionFrame({
 	session,
 	route,
 	minimal,
+	steerOnly,
 }: {
 	readonly session: SessionId;
 	readonly route: ViewRoute<CodingRoute>;
 	readonly minimal?: boolean;
+	readonly steerOnly?: boolean;
 }) {
 	const held = useWorkspace(session, NO_READ);
 	const entries = useRegistry(SessionParts);
@@ -188,6 +190,7 @@ export function RoutedSessionFrame({
 					parts={parts}
 					route={areaRoute}
 					session={session}
+					steerOnly={steerOnly}
 				/>
 			)}
 		</>
@@ -216,6 +219,7 @@ const FrameBody = memo(function FrameBody({
 	area,
 	message,
 	minimal,
+	steerOnly,
 }: {
 	readonly session: SessionId;
 	readonly parts: FrameParts;
@@ -224,6 +228,7 @@ const FrameBody = memo(function FrameBody({
 	readonly area: StoredArea;
 	readonly message: Extract<CodingRoute, { kind: "message" }> | undefined;
 	readonly minimal?: boolean;
+	readonly steerOnly?: boolean;
 }) {
 	const moves = useAreaMoves(route, parts.side, area);
 	const placed = useContext(FramePlace) === "placed";
@@ -302,13 +307,19 @@ const FrameBody = memo(function FrameBody({
 						)}
 						{/* Keyed by its conversation: what one composer showed (a pick, a refusal) never shows in another's. */}
 						{writes && main !== undefined ? (
-							<SessionComposer conversation={main} key={main} ref={composer} session={session} />
+							<SessionComposer
+								conversation={main}
+								fixedLocation={steerOnly}
+								key={main}
+								ref={composer}
+								session={session}
+							/>
 						) : null}
 					</TranscriptDock>
 				</div>
 			</AttachDrop>
 		),
-		[main, writes, loading, pickModel, quote, onShown, markError, revealEntry, session],
+		[main, writes, loading, pickModel, quote, onShown, markError, revealEntry, session, steerOnly],
 	);
 	return (
 		<OpenConversationProvider value={open}>
@@ -334,10 +345,12 @@ const FrameBody = memo(function FrameBody({
 							transcript={conversation}
 						/>
 					</SubagentAddress>
-					<SessionPlaceCommands session={session} />
-					<SessionPinCommands session={session} />
+					{steerOnly ? null : <SessionPlaceCommands session={session} />}
+					{steerOnly ? null : <SessionPinCommands session={session} />}
 					<ConversationCommands session={session} />
-					{main === undefined ? null : <SessionCommands conversation={main} session={session} />}
+					{main === undefined ? null : (
+						<SessionCommands conversation={main} handsOff={steerOnly} session={session} />
+					)}
 					<SidePanelCommand moves={moves} />
 					<TargetCommands target={target} />
 				</div>

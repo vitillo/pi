@@ -103,10 +103,19 @@ export type SessionComposerProps = {
 	readonly session: SessionId;
 	readonly conversation: ConversationKey;
 	readonly ref?: Ref<SessionComposerHandle> | undefined;
+	/** The session stays where it is: no where icon in the footer, no Change location command. */
+	readonly fixedLocation?: boolean | undefined;
 };
 
-/** What `SessionCommands` takes: the session, and the conversation the view is bound to. */
-export type SessionCommandsProps = { readonly session: SessionId; readonly conversation: ConversationKey };
+/**
+ * What `SessionCommands` takes: the session, and the conversation the view is bound to. `handsOff` leaves out the
+ * commands of side entries that work on a machine (`SidePart`'s `hands`).
+ */
+export type SessionCommandsProps = {
+	readonly session: SessionId;
+	readonly conversation: ConversationKey;
+	readonly handsOff?: boolean | undefined;
+};
 
 /**
  * The command menu's commands of a session view's side entries (`sidePart`'s `commands`: Browse files, Open terminal,
@@ -825,6 +834,8 @@ export type SessionPart =
 			readonly tabName?: ComponentType<SideTabNameHostProps> | undefined;
 			/** The entry's command menu handlers, which a host with a side area mounts (`SessionCommands`). */
 			readonly commands?: ComponentType<SideCommandsHostProps> | undefined;
+			/** Works on a machine's files or shell (see `SideEntry`'s `hands`). */
+			readonly hands?: boolean | undefined;
 	  };
 
 /**
@@ -911,6 +922,11 @@ type SideEntry<V> = {
 	 * (`SessionCommands`): a component drawing nothing, calling `useCommand`.
 	 */
 	readonly commands?: ComponentType<SideCommandsProps<V>>;
+	/**
+	 * The entry works on a machine's files or shell (Files, Terminals): a steer-only view leaves out its commands
+	 * (`SessionCommands`' `handsOff`).
+	 */
+	readonly hands?: boolean;
 };
 
 /**
@@ -960,6 +976,7 @@ export function sidePart<V>(entry: SideEntry<V> & { readonly route?: RouteShape<
 			return parsed === undefined ? undefined : title(parsed.value);
 		},
 		commands: HostedCommands,
+		hands: entry.hands,
 		// Its tab's name over the piece, parsed with the entry's own shape as its component's route is; none for a piece
 		// the shape refuses (the host's title stays).
 		tabName:

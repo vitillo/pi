@@ -7,12 +7,13 @@ import { useRegistry } from "@earendil-works/pi-roam/v1/web";
 import { type SessionCommandsProps, SessionParts, useSessionSide } from "./contract.web.ts";
 
 /** The side entries' commands of one view (see the file's head). */
-export function SessionCommandsView({ session, conversation }: SessionCommandsProps) {
+export function SessionCommandsView({ session, conversation, handsOff }: SessionCommandsProps) {
 	const side = useSessionSide();
 	const parts = useRegistry(SessionParts);
 	if (side === undefined || parts === undefined) return null;
 	return parts.map((part) => {
 		if (part.slot !== "side" || part.commands === undefined) return null;
+		if (handsOff && part.hands) return null;
 		const Commands = part.commands;
 		return <Commands conversation={conversation} key={part.part} session={session} side={side} />;
 	});

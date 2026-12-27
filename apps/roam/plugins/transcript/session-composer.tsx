@@ -197,7 +197,11 @@ function Wired(
 			<ComposerFooterView
 				BuiltIn={ComposerFooterImpl}
 				figures={<ConversationFigures model={model} size={size} />}
-				location={<SessionLocation conversation={conversation} look="icon" session={session} />}
+				location={
+					props.fixedLocation ? null : (
+						<SessionLocation conversation={conversation} look="icon" session={session} />
+					)
+				}
 				pickers={
 					<FooterPicker
 						models={shownModels}
@@ -209,7 +213,7 @@ function Wired(
 				}
 			/>
 		),
-		[shownModels, setter, choice.chosen, choice.choose, session, conversation, model, size],
+		[shownModels, setter, choice.chosen, choice.choose, session, conversation, model, size, props.fixedLocation],
 	);
 	// The feed's Configure, whose `compact` runs through an action of its own on it: the feed stays held while a
 	// compaction is out (the composer's own action, which runs `send`, names no object). `overlap`: a second one while
@@ -284,7 +288,7 @@ function Wired(
 			{main && mode === undefined && person !== undefined ? (
 				<DecideChatMode person={person} session={session} />
 			) : null}
-			{configure === undefined ? null : (
+			{configure === undefined || props.fixedLocation ? null : (
 				<LocationCommand conversation={conversation} kind="conversation" session={session} />
 			)}
 			<ChatPending value={pending}>

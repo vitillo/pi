@@ -239,8 +239,16 @@ export type StartComposerProps = StartComposerBaseProps & {
  */
 export const StartComposer = codingWeb.component<StartComposerProps>("start-composer");
 
-/** What `SessionFrame` takes: the session it shows. `minimal` omits the embedded header and single-tab strip. */
-export type SessionFrameProps = { readonly session: SessionId; readonly minimal?: boolean };
+/**
+ * What `SessionFrame` takes: the session it shows. `minimal` omits the embedded header and single-tab strip.
+ * `steerOnly` is for a session with no hands that stays where its app put it: no where icon in the composer, and no
+ * commands to move it, change its location, pin it, or open a side view that works on a machine (`SidePart`'s `hands`).
+ */
+export type SessionFrameProps = {
+	readonly session: SessionId;
+	readonly minimal?: boolean;
+	readonly steerOnly?: boolean;
+};
 
 /**
  * The coding app's session frame (`session-frame.tsx`) for another app's pane: the header, the area with its side views,

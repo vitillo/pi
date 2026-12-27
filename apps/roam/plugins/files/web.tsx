@@ -54,6 +54,7 @@ export default defineFacet((host, self) => {
 			component: FilesPaneView,
 			route: filesPaneRoute,
 			commands: FilesCommands,
+			hands: true,
 			// Drawing it again lists every open folder anew and drops the scroll: kept mounted while another view shows.
 			keepMounted: true,
 		}),
