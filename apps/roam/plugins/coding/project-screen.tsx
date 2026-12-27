@@ -6,13 +6,14 @@ import type { WorkspaceViewProps } from "@earendil-works/pi-roam/v1/web";
 import styles from "./coding.module.css";
 import { ProjectCommands } from "./commands.tsx";
 import { StartComposer } from "./contract.web.ts";
+import { StartComposerImpl } from "./start-composer.tsx";
 
 /** The view of project `workspace`. */
 export function ProjectScreen({ workspace }: WorkspaceViewProps) {
 	return (
 		<div className={`${styles.screen} ${styles.projectScreen}`} data-coding-project={workspace}>
 			<div className={styles.startPlace}>
-				<StartComposer place={workspace} />
+				<StartComposer BuiltIn={StartComposerImpl} place={workspace} />
 			</div>
 			<ProjectCommands project={workspace} />
 		</div>

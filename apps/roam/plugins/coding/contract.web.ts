@@ -214,14 +214,19 @@ export const RailRowView = codingWeb.component<{ readonly row: RailRow; readonly
  */
 export const RailFootView = codingWeb.component<{ readonly model: RailFootModel }>("rail-foot-view");
 
-/** What `StartComposer` takes: the place its Where starts at, and what follows the send that made a session. */
-export type StartComposerProps = {
+/** Base props `StartComposer` and its built-in fallback take. */
+export type StartComposerBaseProps = {
 	readonly place: WorkspaceId;
 	/**
 	 * Called with the session its first message made, once sent while the composer still shows; left out, the session
 	 * opens (`useLinks().open`).
 	 */
 	readonly onStarted?: ((session: SessionId) => void) | undefined;
+};
+
+/** What `StartComposer` takes: the place its Where starts at, what follows the send, and `BuiltIn` to fall back on. */
+export type StartComposerProps = StartComposerBaseProps & {
+	readonly BuiltIn?: ComponentType<StartComposerBaseProps> | undefined;
 };
 
 /**

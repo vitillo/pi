@@ -283,7 +283,21 @@
 	--hosted-gutter: 0px;
 }
 
-.titleRow:has(+ .inset [data-coding-full-bleed]) {
+.startScreen:has([data-coding-full-bleed]) {
+	padding: 0;
+	overflow: hidden;
+}
+
+.startPlace:has([data-coding-full-bleed]) {
+	padding-block-start: 0;
+	flex: 1;
+	display: flex;
+	flex-direction: column;
+	min-block-size: 0;
+	overflow: hidden;
+}
+
+.titleRow:has(+ :is(.inset, .startScreen) [data-coding-full-bleed]) {
 	border-block-end: min(var(--title-row-block-size, 0px), var(--semantic-dimension-border-width-default)) solid
 		var(--semantic-color-border-secondary);
 }

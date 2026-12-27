@@ -6,6 +6,7 @@ import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { createContext, useContext, useMemo } from "react";
 import styles from "./coding.module.css";
 import { StartComposer } from "./contract.web.ts";
+import { StartComposerImpl } from "./start-composer.tsx";
 
 /** Opens the start screen with its Where preset to a place: "new session" anywhere in the app. */
 export const StartOpener = createContext<(place: WorkspaceId) => void>(() => {});
@@ -24,7 +25,7 @@ export function Start({ place }: { readonly place: WorkspaceId }) {
 	return (
 		<div className={`${styles.screen} ${styles.startScreen}`} data-coding-start="">
 			<div className={`${styles.hosted} ${styles.startPlace}`}>
-				<StartComposer place={place} />
+				<StartComposer BuiltIn={StartComposerImpl} place={place} />
 			</div>
 		</div>
 	);
