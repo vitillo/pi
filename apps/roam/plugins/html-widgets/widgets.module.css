@@ -8,6 +8,8 @@
 
 .view {
 	container-type: inline-size;
+	/* A pane's body is no flex container: without a height here the frame falls back to an iframe's 150px. */
+	block-size: 100%;
 	display: flex;
 	flex: 1;
 	flex-direction: column;
