@@ -1286,7 +1286,7 @@ function pageHtml(nonce: string, assets: PageAssets, head: string): string {
 		"<head>",
 		'<meta charset="utf-8">',
 		'<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">',
-		"<title>Pi Roam</title>",
+		"<title>Crucible</title>",
 		`<script nonce="${nonce}">${head}</script>`,
 		...INSTALLABLE_HEAD,
 		...PAGE_STYLESHEETS.map((href) => `<link rel="stylesheet" href="${href}">`),

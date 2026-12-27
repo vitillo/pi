@@ -68,7 +68,7 @@ export const INSTALLABLE_HEAD: readonly string[] = [
 	'<meta name="color-scheme" content="light dark">',
 	'<meta name="theme-color" media="(prefers-color-scheme: light)" content="#fcfcfc">',
 	'<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#1b1b1b">',
-	'<meta name="apple-mobile-web-app-title" content="Pi Roam">',
+	'<meta name="apple-mobile-web-app-title" content="Crucible">',
 	'<meta name="mobile-web-app-capable" content="yes">',
 	'<meta name="apple-mobile-web-app-capable" content="yes">',
 ];
