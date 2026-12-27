@@ -16,7 +16,14 @@ import { Components, componentOf } from "@earendil-works/pi-roam/v1/web";
 import { waitFor } from "@testing-library/dom";
 import { KnownPath } from "../../../test/plugins/answer-paths/contract.ts";
 import answerPaths from "../../../test/plugins/answer-paths/web.tsx";
-import { AnswerImage, type AnswerImageProps } from "../contract.web.ts";
+import {
+	AnswerBlock,
+	type AnswerBlockProps,
+	AnswerImage,
+	type AnswerImageProps,
+	AnswerLink,
+	type AnswerLinkProps,
+} from "../contract.web.ts";
 import { party, type TranscriptWorld, transcriptWorld } from "./transcript-stand-ins.tsx";
 
 const ANSWERS = ids.workspace("answers");
@@ -278,6 +285,111 @@ describe("an answer's Markdown on stand-ins", () => {
 		assert.ok(
 			seen.every((item) => item.hasSession),
 			"every image receives the session where context",
+		);
+	});
+
+	it("forwards HTML <video>, local links, and block media references to AnswerImage, AnswerLink, and AnswerBlock", async () => {
+		const seenImages: { src: string; media: string | undefined; width: string | undefined }[] = [];
+		const seenLinks: { href: string; kind: string; label: string }[] = [];
+		const seenBlocks: string[][] = [];
+
+		const CustomImage = (props: AnswerImageProps) => {
+			seenImages.push({ src: props.src, media: props.media, width: props.width });
+			if (props.src.startsWith("https://")) return props.fallback;
+			return <span data-custom-media={`${props.media ?? "image"}:${props.src}`}>{props.alt}</span>;
+		};
+		const CustomLink = (props: AnswerLinkProps) => {
+			seenLinks.push({ href: props.href, kind: props.kind, label: props.label });
+			if (props.kind === "web") return props.fallback;
+			return <span data-custom-link={props.href}>{props.label}</span>;
+		};
+		const CustomBlock = (props: AnswerBlockProps) => {
+			seenBlocks.push(
+				props.references.map((ref) => {
+					switch (ref.kind) {
+						case "explicit-media":
+							return `explicit:${ref.src}`;
+						case "link":
+							return `link:${ref.href}`;
+						case "path":
+							return `path:${ref.path}`;
+						case "file-mention":
+							return `mention:${ref.label}`;
+						default: {
+							const _exhaustive: never = ref;
+							return _exhaustive;
+						}
+					}
+				}),
+			);
+			return <span data-custom-block={props.references.length}>{props.children}</span>;
+		};
+		const customMediaFacet = defineFacet((_host, self) => {
+			self.contribute(Components, [
+				componentOf(AnswerImage, CustomImage),
+				componentOf(AnswerLink, CustomLink),
+				componentOf(AnswerBlock, CustomBlock),
+			]);
+		});
+
+		w = await transcriptWorld(
+			{
+				sessions: [{ session: ANSWERS, name: "Answers" }],
+				query: `?session=${ANSWERS}`,
+				facets: [{ name: "custom-answer-media", facet: customMediaFacet }],
+			},
+			context,
+		);
+		await probe().stream(
+			{
+				text: [
+					'<video src="clips/a.mp4" width="480" title="Clip A"></video>',
+					"",
+					'<video controls><source src="file:///tmp/b.webm" type="video/webm"></video>',
+					"",
+					'<video src="https://videos.test/remote.mp4"></video>',
+					"",
+					"Watch [Cold Front](file:///tmp/cold-front.mp4) and `clips/slits.mp4` or /tmp/bare.mov.",
+					"",
+					"```html",
+					'<video src="ignored-in-fence.mp4"></video>',
+					"```",
+					"",
+					'Inline `<video src="ignored-inline.mp4"></video>` stays code.',
+				].join("\n"),
+				deltas: 1,
+			},
+			context,
+		);
+		w.show();
+		await waitFor(() => assert.equal(document.querySelectorAll(`${FINAL} [data-custom-media]`).length, 2));
+		assert.deepEqual(
+			[...document.querySelectorAll(`${FINAL} [data-custom-media]`)].map((el) =>
+				el.getAttribute("data-custom-media"),
+			),
+			["video:clips/a.mp4", "video:file:///tmp/b.webm"],
+		);
+		assert.equal(seenImages.find((item) => item.src === "clips/a.mp4")?.width, "480");
+		assert.equal(
+			document.querySelector(`${FINAL} [data-custom-link="file:///tmp/cold-front.mp4"]`)?.textContent,
+			"Cold Front",
+		);
+		assert.ok(
+			seenLinks.some((item) => item.href === "file:///tmp/cold-front.mp4" && item.kind === "raw"),
+			"file:// link passed as raw to AnswerLink",
+		);
+		assert.ok(
+			seenBlocks.some(
+				(refs) =>
+					refs.includes("link:file:///tmp/cold-front.mp4") &&
+					refs.includes("path:clips/slits.mp4") &&
+					refs.includes("path:/tmp/bare.mov"),
+			),
+			"paragraph phrasing references collected for AnswerBlock",
+		);
+		assert.ok(
+			!seenImages.some((item) => item.src.includes("ignored")),
+			"<video> inside code fences and inline code spans is never rewritten",
 		);
 	});
 

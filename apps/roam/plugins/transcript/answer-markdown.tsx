@@ -8,6 +8,7 @@ import {
 	type MarkdownCodeBlockProps,
 	type MarkdownComponents,
 	type MarkdownContentProps,
+	type MarkdownElementProps,
 	type MarkdownFileReferenceProps,
 	type MarkdownHeadingProps,
 	type MarkdownImageProps,
@@ -18,6 +19,7 @@ import {
 	useMarkdownBlockOpen,
 } from "@earendil-works/elanor-markdown/react";
 import { Heading, InlineCode } from "@earendil-works/elanor-react";
+import { isFullPath } from "@earendil-works/pi-roam/v1";
 import { useComponent, useLinkHref } from "@earendil-works/pi-roam/v1/web";
 import {
 	type ComponentType,
@@ -29,12 +31,14 @@ import {
 	type ReactNode,
 	use,
 	useCallback,
+	useMemo,
 	useSyncExternalStore,
 } from "react";
 import { type AnswerMentions, codeOf, KnownMentionsContext, runView } from "./answer-chips.tsx";
 import styles from "./answer-markdown.module.css";
-import { NO_LABELS, runsOf } from "./answer-mentions.ts";
-import { AnswerImage } from "./contract.web.ts";
+import { codeMention, foldersNear, type KnownLabels, NO_LABELS, runsOf } from "./answer-mentions.ts";
+import { bareVideoPathsInText, decodeVideoSrc, RAW_VIDEO_PREFIX, rewriteHtmlVideos } from "./answer-video-html.ts";
+import { AnswerBlock, type AnswerBlockReference, AnswerImage, AnswerLink } from "./contract.web.ts";
 import { ANSWER_TAGS } from "./rows.ts";
 
 /**
@@ -45,10 +49,12 @@ import { ANSWER_TAGS } from "./rows.ts";
 export function AnswerMarkdown({ text, writing = false }: { readonly text: string; readonly writing?: boolean }) {
 	const href = useLinkHref();
 	const hasCustomImage = useComponent(AnswerImage) !== undefined;
-	// A new transform draws every block again: only when the host's link base or custom image hook changes.
+	const hasCustomLink = useComponent(AnswerLink) !== undefined;
+	const renderedText = useMemo(() => (hasCustomImage ? rewriteHtmlVideos(text) : text), [hasCustomImage, text]);
+	// A new transform draws every block again: only when the host's link base or custom media hooks change.
 	const urlTransform = useCallback<UrlTransform>(
-		(url, kind, address) => addressOf(url, kind, address, href, hasCustomImage),
-		[href, hasCustomImage],
+		(url, kind, address) => addressOf(url, kind, address, href, hasCustomImage, hasCustomLink),
+		[href, hasCustomImage, hasCustomLink],
 	);
 	return (
 		<div className={styles.markdown} data-transcript-markdown="">
@@ -58,7 +64,7 @@ export function AnswerMarkdown({ text, writing = false }: { readonly text: strin
 					allowedTags={ANSWER_TAGS}
 					breaks
 					components={hasCustomImage ? COMPONENTS_WITH_IMAGE : COMPONENTS}
-					text={text}
+					text={renderedText}
 					urlTransform={urlTransform}
 					writing={writing}
 				/>
@@ -86,6 +92,7 @@ function useAsWritten(): boolean {
 type LinkHref = (path: string) => string;
 
 const RAW_IMAGE_PREFIX = "/__answer_image?src=";
+const RAW_LINK_PREFIX = "/__answer_link?href=";
 
 function addressOf(
 	url: string,
@@ -93,23 +100,37 @@ function addressOf(
 	address: string | null,
 	href: LinkHref,
 	allowCustomImage: boolean,
+	allowCustomLink: boolean,
 ): string | null {
-	// Only a web or mail address links; a `file:` link stays its words (an answer's paths are its code spans').
+	if (allowCustomImage && kind === "image" && url.startsWith(RAW_VIDEO_PREFIX)) return url;
+	// Only a web or mail address links by default; a `file:` link stays its words unless a plugin provides `AnswerLink`.
 	if (address !== null) return linked(address, href);
 	if (allowCustomImage && kind === "image") {
 		const trimmed = url.trim();
 		return trimmed === "" ? null : `${RAW_IMAGE_PREFIX}${encodeURIComponent(trimmed)}`;
 	}
+	if (allowCustomLink && kind === "link") {
+		const trimmed = url.trim();
+		return trimmed === "" ? null : `${RAW_LINK_PREFIX}${encodeURIComponent(trimmed)}`;
+	}
 	return null;
 }
 
-function decodeImageSrc(src: string): string {
-	if (!src.startsWith(RAW_IMAGE_PREFIX)) return src;
+function decodePrefixed(value: string, prefix: string): string {
+	if (!value.startsWith(prefix)) return value;
 	try {
-		return decodeURIComponent(src.slice(RAW_IMAGE_PREFIX.length));
+		return decodeURIComponent(value.slice(prefix.length));
 	} catch {
-		return src;
+		return value;
 	}
+}
+
+function decodeImageSrc(src: string): string {
+	return decodePrefixed(src, RAW_IMAGE_PREFIX);
+}
+
+function decodeLinkHref(href: string): string {
+	return decodePrefixed(href, RAW_LINK_PREFIX);
 }
 
 const DefaultImageLink = imageLinks.image;
@@ -118,8 +139,10 @@ function AnswerImageSlot(props: MarkdownImageProps) {
 	const Custom = useComponent(AnswerImage);
 	const mentions = use(KnownMentionsContext);
 	const growing = useMarkdownBlockOpen();
-	const raw = props.src.startsWith(RAW_IMAGE_PREFIX);
-	const fallback = raw ? props.alt : <DefaultImageLink {...props} />;
+	const isVideoTag = props.src.startsWith(RAW_VIDEO_PREFIX);
+	const isRawImage = props.src.startsWith(RAW_IMAGE_PREFIX);
+	const decodedSrc = isVideoTag ? decodeVideoSrc(props.src) : isRawImage ? decodeImageSrc(props.src) : props.src;
+	const fallback = isRawImage || isVideoTag ? props.alt : <DefaultImageLink {...props} />;
 	if (Custom === undefined) return fallback;
 	return (
 		<Custom
@@ -128,7 +151,8 @@ function AnswerImageSlot(props: MarkdownImageProps) {
 			growing={growing}
 			height={props.height}
 			inLink={props.inLink}
-			src={raw ? decodeImageSrc(props.src) : props.src}
+			media={isVideoTag ? "video" : undefined}
+			src={decodedSrc}
 			title={props.title}
 			where={mentions?.where}
 			width={props.width}
@@ -159,10 +183,67 @@ function AnswerHeading({ depth, children }: MarkdownHeadingProps) {
 	);
 }
 
-/** A web or mail address as Elanor's link; a local one (a path, a `#fragment`) as its words: no link to a file. */
-function AnswerLink(props: MarkdownLinkProps) {
+/**
+ * A web or mail address as Elanor's link; a local or `file:` one as its words by default, or passed to `AnswerLink`
+ * when a plugin provides it.
+ */
+function AnswerLinkSlot(props: MarkdownLinkProps) {
+	const Custom = useComponent(AnswerLink);
+	const mentions = use(KnownMentionsContext);
+	const growing = useMarkdownBlockOpen();
 	const words = <InLinkWords value={true}>{props.children}</InLinkWords>;
-	return props.target.kind === "web" ? <ElanorLink {...props}>{words}</ElanorLink> : words;
+	const isRawWeb = props.target.kind === "web" && props.target.href.startsWith(RAW_LINK_PREFIX);
+	const fallback = props.target.kind === "web" && !isRawWeb ? <ElanorLink {...props}>{words}</ElanorLink> : words;
+	if (Custom === undefined) return fallback;
+	const rawHref = isRawWeb
+		? decodeLinkHref(props.target.href)
+		: props.target.kind === "web"
+			? props.target.href
+			: props.target.raw;
+	const kind = props.target.kind === "web" && !isRawWeb ? "web" : "raw";
+	return (
+		<Custom
+			fallback={fallback}
+			growing={growing}
+			href={rawHref}
+			kind={kind}
+			label={plainLinkText(props.children)}
+			title={props.title ?? null}
+			where={mentions?.where}
+		>
+			{words}
+		</Custom>
+	);
+}
+
+function plainLinkText(node: ReactNode): string {
+	const parts: string[] = [];
+	appendPlainText(node, parts);
+	return parts.join("");
+}
+
+function appendPlainText(node: ReactNode, into: string[]): void {
+	if (typeof node === "string" || typeof node === "number") {
+		into.push(String(node));
+		return;
+	}
+	if (Array.isArray(node)) {
+		for (const child of node) appendPlainText(child, into);
+		return;
+	}
+	if (!isValidElement(node)) return;
+	const written = writtenOf(node);
+	if (written !== undefined) {
+		into.push(written);
+		return;
+	}
+	if (node.type === AnswerCode) {
+		into.push((node.props as MarkdownInlineCodeProps).code);
+		return;
+	}
+	const props = node.props as { readonly "data-reveal"?: unknown; readonly children?: ReactNode };
+	if (props["data-reveal"] === "hold") return;
+	if (props.children !== undefined) appendPlainText(props.children, into);
 }
 
 const ElanorLink = markdownComponents.link;
@@ -190,12 +271,267 @@ function AnswerFileReference({ place, path }: MarkdownFileReferenceProps) {
 }
 
 const NOT_FOLLOWED = () => () => {};
+const NO_NEARBY_FOLDERS: readonly string[] = [];
 
 function withChips<Props extends MarkdownContentProps>(Part: ComponentType<Props>): ComponentType<Props> {
 	return function WithChips(props: Props) {
 		const children = useChips(props.children);
 		return <Part {...props}>{children}</Part>;
 	};
+}
+
+function withBlockChips<Props extends MarkdownContentProps>(Part: ComponentType<Props>): ComponentType<Props> {
+	return function WithBlockChips(props: Props) {
+		const CustomBlock = useComponent(AnswerBlock);
+		const growing = useMarkdownBlockOpen();
+		const mentions = use(KnownMentionsContext);
+		const answerText = use(AnswerText);
+		const follows = CustomBlock !== undefined && !growing ? mentions : undefined;
+		const labels = useSyncExternalStore(follows?.subscribe ?? NOT_FOLLOWED, () => follows?.labels() ?? NO_LABELS);
+		const children = useChips(props.children);
+		const active = CustomBlock !== undefined && !growing;
+		const split = useMemo(
+			() => (active ? splitBeforeSubBlock(props.children, children) : undefined),
+			[active, props.children, children],
+		);
+		const references = useMemo(
+			() => (split === undefined ? NO_REFERENCES : collectBlockReferences(split.rawInline, labels, answerText)),
+			[split, labels, answerText],
+		);
+		if (CustomBlock === undefined || growing || split === undefined || references.length === 0) {
+			return <Part {...props}>{children}</Part>;
+		}
+		return (
+			<Part {...props}>
+				<CustomBlock growing={growing} references={references} where={mentions?.where}>
+					{split.drawnInline}
+				</CustomBlock>
+				{split.drawnRest}
+			</Part>
+		);
+	};
+}
+
+const NO_REFERENCES: readonly AnswerBlockReference[] = [];
+
+/**
+ * Splits a block's children before its first nested block element (such as a tight `<li>`'s nested `<ul>`/`<ol>` or a
+ * loose `<li>`'s `<p>`), so a parent bullet's attached media renders right under its own phrasing and loose `<li>`s
+ * leave phrasing collection to their inner `<p>`s.
+ */
+function splitBeforeSubBlock(
+	rawChildren: ReactNode,
+	drawnChildren: ReactNode,
+): { readonly rawInline: ReactNode; readonly drawnInline: ReactNode; readonly drawnRest: ReactNode } {
+	if (!Array.isArray(rawChildren) || !Array.isArray(drawnChildren) || rawChildren.length !== drawnChildren.length) {
+		return isNestedBlockNode(rawChildren)
+			? { rawInline: null, drawnInline: null, drawnRest: drawnChildren }
+			: { rawInline: rawChildren, drawnInline: drawnChildren, drawnRest: null };
+	}
+	const blockIndex = rawChildren.findIndex(isNestedBlockNode);
+	if (blockIndex === -1) {
+		return { rawInline: rawChildren, drawnInline: drawnChildren, drawnRest: null };
+	}
+	return {
+		rawInline: rawChildren.slice(0, blockIndex),
+		drawnInline: drawnChildren.slice(0, blockIndex),
+		drawnRest: drawnChildren.slice(blockIndex),
+	};
+}
+
+const BLOCK_HTML_NAMES: ReadonlySet<string> = new Set([
+	"blockquote",
+	"details",
+	"div",
+	"dl",
+	"figure",
+	"hr",
+	"li",
+	"ol",
+	"p",
+	"pre",
+	"table",
+	"ul",
+]);
+
+function isNestedBlockNode(node: ReactNode): boolean {
+	if (!isValidElement(node)) return false;
+	if (
+		node.type === AnswerParagraph ||
+		node.type === AnswerListItem ||
+		node.type === AnswerTableCell ||
+		node.type === AnswerHeading ||
+		node.type === AnswerCodeBlock ||
+		node.type === markdownComponents.list ||
+		node.type === markdownComponents.blockquote ||
+		node.type === markdownComponents.table ||
+		node.type === markdownComponents.details ||
+		node.type === markdownComponents.thematicBreak ||
+		node.type === markdownComponents.diagram
+	) {
+		return true;
+	}
+	if (typeof node.type === "function") {
+		const maybeElement = node.props as Partial<MarkdownElementProps>;
+		if (typeof maybeElement.name === "string" && BLOCK_HTML_NAMES.has(maybeElement.name)) return true;
+	}
+	return false;
+}
+
+function collectBlockReferences(
+	rawInline: ReactNode,
+	labels: KnownLabels,
+	answerText: string | undefined,
+): readonly AnswerBlockReference[] {
+	const refs: AnswerBlockReference[] = [];
+	const textBuffer: string[] = [];
+	const flushText = () => {
+		if (textBuffer.length === 0) return;
+		const joined = textBuffer.join("");
+		textBuffer.length = 0;
+		for (const part of runsOf(joined, labels)) {
+			if (part.kind === "mention") {
+				refs.push({
+					kind: "file-mention",
+					type: part.known.type,
+					subject: part.known.subject,
+					label: part.known.label,
+				});
+			} else {
+				for (const bare of bareVideoPathsInText(part.text)) {
+					refs.push({
+						kind: "path",
+						path: bare.raw,
+						label: bare.label,
+						nearbyFolders: NO_NEARBY_FOLDERS,
+					});
+				}
+			}
+		}
+	};
+
+	const walk = (node: ReactNode): void => {
+		if (node === null || node === undefined || typeof node === "boolean") return;
+		if (typeof node === "string" || typeof node === "number") {
+			textBuffer.push(String(node));
+			return;
+		}
+		if (Array.isArray(node)) {
+			for (const child of node) walk(child);
+			return;
+		}
+		if (!isValidElement(node) || isNestedBlockNode(node)) return;
+
+		const written = writtenOf(node);
+		if (written !== undefined) {
+			textBuffer.push(written);
+			return;
+		}
+		const rawProps = node.props as { readonly "data-reveal"?: unknown; readonly children?: ReactNode };
+		if (rawProps["data-reveal"] === "hold") return;
+		if (node.type === "span" && node.key === "together") {
+			if (typeof rawProps.children === "string") textBuffer.push(rawProps.children);
+			return;
+		}
+
+		flushText();
+
+		if (node.type === AnswerImageSlot || node.type === DefaultImageLink) {
+			const imgProps = node.props as MarkdownImageProps;
+			const src = imgProps.src.startsWith(RAW_VIDEO_PREFIX)
+				? decodeVideoSrc(imgProps.src)
+				: imgProps.src.startsWith(RAW_IMAGE_PREFIX)
+					? decodeImageSrc(imgProps.src)
+					: imgProps.src;
+			refs.push({ kind: "explicit-media", src });
+			return;
+		}
+
+		if (node.type === AnswerLinkSlot) {
+			const linkProps = node.props as MarkdownLinkProps;
+			const isRawWeb = linkProps.target.kind === "web" && linkProps.target.href.startsWith(RAW_LINK_PREFIX);
+			if (isRawWeb || linkProps.target.kind === "local") {
+				const rawHref = isRawWeb
+					? decodeLinkHref((linkProps.target as { readonly href: string }).href)
+					: (linkProps.target as { readonly raw: string }).raw;
+				refs.push({
+					kind: "link",
+					href: rawHref,
+					label: plainLinkText(linkProps.children),
+				});
+			}
+			// Inspect link children only for nested explicit images/videos, never reading link label words as bare paths.
+			collectExplicitMediaOnly(linkProps.children, refs);
+			return;
+		}
+
+		if (node.type === AnswerCode) {
+			const { code } = node.props as MarkdownInlineCodeProps;
+			const found = codeMention(code, labels);
+			if (found?.kind === "mention") {
+				refs.push({
+					kind: "file-mention",
+					type: found.known.type,
+					subject: found.known.subject,
+					label: found.known.label,
+				});
+			} else if (found?.kind === "path") {
+				const relative = !isFullPath(found.path) && !found.path.startsWith("~");
+				const nearbyFolders =
+					answerText !== undefined && relative ? foldersNear(answerText, code) : NO_NEARBY_FOLDERS;
+				refs.push({
+					kind: "path",
+					path: found.path,
+					label: found.label,
+					nearbyFolders,
+				});
+			}
+			return;
+		}
+
+		if (
+			INLINE_WRAPPERS.has(node.type as ComponentType<MarkdownContentProps>) ||
+			node.type === Fragment ||
+			node.type === imageLinks.images ||
+			node.type === markdownComponents.images ||
+			node.type === markdownComponents.keyboard
+		) {
+			walk(rawProps.children);
+			flushText();
+			return;
+		}
+
+		// Raw inline HTML element (`<span>`, `<cite>`, `<code>`, etc.).
+		if (rawProps.children !== undefined) {
+			walk(rawProps.children);
+			flushText();
+		}
+	};
+
+	walk(rawInline);
+	flushText();
+	return refs;
+}
+
+function collectExplicitMediaOnly(node: ReactNode, into: AnswerBlockReference[]): void {
+	if (node === null || node === undefined || typeof node !== "object") return;
+	if (Array.isArray(node)) {
+		for (const child of node) collectExplicitMediaOnly(child, into);
+		return;
+	}
+	if (!isValidElement(node)) return;
+	if (node.type === AnswerImageSlot || node.type === DefaultImageLink) {
+		const imgProps = node.props as MarkdownImageProps;
+		const src = imgProps.src.startsWith(RAW_VIDEO_PREFIX)
+			? decodeVideoSrc(imgProps.src)
+			: imgProps.src.startsWith(RAW_IMAGE_PREFIX)
+				? decodeImageSrc(imgProps.src)
+				: imgProps.src;
+		into.push({ kind: "explicit-media", src });
+		return;
+	}
+	const props = node.props as { readonly children?: ReactNode };
+	if (props.children !== undefined) collectExplicitMediaOnly(props.children, into);
 }
 
 // A label can cross Elanor’s inline boundaries: in @Anna Lee, the mention node may end at Anna.
@@ -293,22 +629,45 @@ function drawRun(run: readonly TextPiece[], mentions: AnswerMentions, out: React
 	return true;
 }
 
+const AnswerParagraph = withBlockChips(markdownComponents.paragraph);
+const AnswerListItem = withBlockChips(markdownComponents.listItem);
+const AnswerTableCell = withBlockChips(markdownComponents.tableCell);
+const AnswerStrong = withChips(markdownComponents.strong);
+const AnswerEmphasis = withChips(markdownComponents.emphasis);
+const AnswerStrikethrough = withChips(markdownComponents.strikethrough);
+const AnswerSubscript = withChips(markdownComponents.subscript);
+const AnswerSuperscript = withChips(markdownComponents.superscript);
+const AnswerUnderline = withChips(markdownComponents.underline);
+const AnswerHighlight = withChips(markdownComponents.highlight);
+const AnswerSmall = withChips(markdownComponents.small);
+
+const INLINE_WRAPPERS: ReadonlySet<ComponentType<MarkdownContentProps>> = new Set([
+	AnswerStrong,
+	AnswerEmphasis,
+	AnswerStrikethrough,
+	AnswerSubscript,
+	AnswerSuperscript,
+	AnswerUnderline,
+	AnswerHighlight,
+	AnswerSmall,
+]);
+
 /** What the answer draws differently from Elanor's defaults; a constant, so no block draws again for it. */
 const COMPONENTS: Partial<MarkdownComponents> = {
 	...imageLinks,
 	heading: AnswerHeading,
-	paragraph: withChips(markdownComponents.paragraph),
-	listItem: withChips(markdownComponents.listItem),
-	tableCell: withChips(markdownComponents.tableCell),
-	strong: withChips(markdownComponents.strong),
-	emphasis: withChips(markdownComponents.emphasis),
-	strikethrough: withChips(markdownComponents.strikethrough),
-	subscript: withChips(markdownComponents.subscript),
-	superscript: withChips(markdownComponents.superscript),
-	underline: withChips(markdownComponents.underline),
-	highlight: withChips(markdownComponents.highlight),
-	small: withChips(markdownComponents.small),
-	link: AnswerLink,
+	paragraph: AnswerParagraph,
+	listItem: AnswerListItem,
+	tableCell: AnswerTableCell,
+	strong: AnswerStrong,
+	emphasis: AnswerEmphasis,
+	strikethrough: AnswerStrikethrough,
+	subscript: AnswerSubscript,
+	superscript: AnswerSuperscript,
+	underline: AnswerUnderline,
+	highlight: AnswerHighlight,
+	small: AnswerSmall,
+	link: AnswerLinkSlot,
 	codeBlock: AnswerCodeBlock,
 	inlineCode: AnswerCode,
 	mention: AnswerMention,

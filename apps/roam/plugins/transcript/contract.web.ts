@@ -185,15 +185,17 @@ export type AnswerFootProps = {
  */
 export const AnswerFoot = transcriptWeb.component<AnswerFootProps>("answer-foot");
 
-/** What an answer's Markdown or HTML image receives when a plugin provides `AnswerImage`. */
+/** What an answer's Markdown or HTML image/video receives when a plugin provides `AnswerImage`. */
 export type AnswerImageProps = {
-	/** The image address as written (link-base-adjusted for web URLs; decoded for local paths and data URIs). */
+	/** The image or video address as written (link-base-adjusted for web URLs; decoded for local paths and data URIs). */
 	readonly src: string;
 	readonly alt: string;
 	readonly title: string | null;
 	readonly width?: string | undefined;
 	readonly height?: string | undefined;
 	readonly inLink: boolean;
+	/** Explicit media kind when forwarded from a raw HTML `<video>` tag. */
+	readonly media?: "image" | "video" | undefined;
 	/** Where the answer shows (session and conversation), or `undefined` outside a transcript. */
 	readonly where: MentionWhere | undefined;
 	/** Whether the Markdown block holding this image is still streaming. */
@@ -203,10 +205,65 @@ export type AnswerImageProps = {
 };
 
 /**
- * Optional renderer for Markdown and HTML images in an answer. When no plugin provides it, pictures stay links
- * (`imageLinks`) and non-web image addresses stay their alt text.
+ * Optional renderer for Markdown and HTML images (and forwarded `<video>` tags) in an answer. When no plugin provides
+ * it, pictures stay links (`imageLinks`) and non-web image addresses stay their alt text.
  */
 export const AnswerImage = transcriptWeb.component<AnswerImageProps>("answer-image");
+
+/** What an answer's Markdown or HTML link receives when a plugin provides `AnswerLink`. */
+export type AnswerLinkProps = {
+	/** The link destination as written (link-base-adjusted for web/mailto URLs; decoded for local paths and `file:` URLs). */
+	readonly href: string;
+	/** Whether `href` passed Elanor's web/mailto check (`web`) or was preserved as a raw non-web destination (`raw`). */
+	readonly kind: "web" | "raw";
+	readonly title: string | null;
+	/** Plain text of the link's label when available. */
+	readonly label: string;
+	readonly children: ReactNode;
+	/** Where the answer shows (session and conversation), or `undefined` outside a transcript. */
+	readonly where: MentionWhere | undefined;
+	/** Whether the Markdown block holding this link is still streaming. */
+	readonly growing: boolean;
+	/** The built-in fallback (`ElanorLink` for web/mailto URLs, plain link words otherwise). */
+	readonly fallback: ReactNode;
+};
+
+/**
+ * Optional renderer for Markdown and HTML links in an answer. When no plugin provides it, web and mail addresses render
+ * as links and local/`file:` destinations stay their plain words.
+ */
+export const AnswerLink = transcriptWeb.component<AnswerLinkProps>("answer-link");
+
+/** An inline reference discovered inside a finished Markdown phrasing block (`paragraph`, `listItem`, `tableCell`). */
+export type AnswerBlockReference =
+	| { readonly kind: "explicit-media"; readonly src: string }
+	| { readonly kind: "link"; readonly href: string; readonly label: string }
+	| {
+			readonly kind: "path";
+			readonly path: string;
+			readonly label: string;
+			readonly nearbyFolders: readonly string[];
+	  }
+	| {
+			readonly kind: "file-mention";
+			readonly type: MentionTypeName;
+			readonly subject: unknown;
+			readonly label: string;
+	  };
+
+/** What a phrasing block (`paragraph`, `listItem`, `tableCell`) passes to `AnswerBlock` when a plugin provides it. */
+export type AnswerBlockProps = {
+	readonly references: readonly AnswerBlockReference[];
+	readonly where: MentionWhere | undefined;
+	readonly growing: boolean;
+	readonly children: ReactNode;
+};
+
+/**
+ * Optional wrapper around phrasing blocks in an answer (`paragraph`, `listItem`, `tableCell`) so a plugin can render
+ * block-level media previews for inline paths, file mentions, or local links without splitting inline prose mid-line.
+ */
+export const AnswerBlock = transcriptWeb.component<AnswerBlockProps>("answer-block");
 
 /**
  * What the composer is placed with. Layout for the placing view: the composer fills its place, its field's frame on
