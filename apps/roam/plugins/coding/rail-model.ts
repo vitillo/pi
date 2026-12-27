@@ -806,11 +806,13 @@ function lookOf(row: RailRow, things: RailThings, inputs: RailInputs): RowLook {
 		lead:
 			holdsOwn(row) && entry?.hideChildren !== true
 				? "fold"
-				: things === "all" && isPresentSession(row)
-					? "disclosure"
-					: entry?.mark === undefined
-						? "icon"
-						: "none",
+				: holdsOwn(row) || (row.kind === "workspace" && row.workspaceKind !== SessionWorkspace.name)
+					? "icon"
+					: things === "all" && isPresentSession(row)
+						? "disclosure"
+						: entry?.mark === undefined
+							? "icon"
+							: "none",
 		icon:
 			entry?.icon === undefined
 				? { kind: "kind", component: inputs.iconOf(kind) }

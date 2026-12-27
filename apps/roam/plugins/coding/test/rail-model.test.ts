@@ -1012,4 +1012,22 @@ describe("the rail's selection", () => {
 		assert.equal(model.folds(project), false);
 		assert.equal(model.look(project).lead, "icon");
 	});
+
+	it("keeps the icon lead on hideChildren and inert places when CodingRailRows also gives a mark", () => {
+		const mark = () => null;
+		const { fixture, model } = stateOf("tree", {
+			rows: new Map([[KINDS.project, { kind: KINDS.project, hideChildren: true, mark }]]),
+		});
+		const project = rowAt(model, fixture.levels, RAIL.pi, RAIL.project);
+		assert.equal(model.folds(project), false);
+		assert.equal(model.look(project).lead, "icon");
+		assert.equal(model.look(project).mark, mark);
+
+		const inert = stateOf("inert", {
+			rows: new Map([[KINDS.project, { kind: KINDS.project, mark }]]),
+		});
+		const inertProject = rowAt(inert.model, inert.fixture.levels, RAIL.pi, RAIL.project);
+		assert.equal(inert.model.look(inertProject).lead, "icon");
+		assert.equal(inert.model.look(inertProject).mark, mark);
+	});
 });

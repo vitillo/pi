@@ -820,7 +820,7 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "4b a row whose kind gives a mark has no lead: a session starts with its name",
 		file: `${C}/rail-model.ts`,
-		find: ': entry?.mark === undefined\n\t\t\t\t\t\t? "icon"\n\t\t\t\t\t\t: "none",',
+		find: ': entry?.mark === undefined\n\t\t\t\t\t\t\t? "icon"\n\t\t\t\t\t\t\t: "none",',
 		replace: ': "icon",',
 		tests: MODEL,
 		fails: "a session row has no lead",
