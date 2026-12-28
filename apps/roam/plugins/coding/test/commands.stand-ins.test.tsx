@@ -325,18 +325,6 @@ describe("the coding app's commands", () => {
 		});
 	});
 
-	describe("Open Inbox", () => {
-		it("opens the Inbox in the main area, and isn't offered while it shows", async () => {
-			page = await opened(at([PI, P3, DEPLOY_FIX]));
-			await openMenu(page, "Open Inbox");
-			await pickRow(page, "Open Inbox");
-			await waitFor(menuClosed);
-			await waitFor(() => assert.ok(page!.history.url.includes("/-/~inbox?"), page!.history.url));
-			await openMenu(page, "New session");
-			assert.ok(!menuRows().includes("Open Inbox"), menuRows().join(", "));
-		});
-	});
-
 	describe("Close side panel", () => {
 		it("closes the view beside the transcript, and isn't offered once none is open", async () => {
 			page = await opened(pathTo([PI, P3, DEPLOY_FIX], `/-/~side/${NOTES}?app=pi.coding.app`), {

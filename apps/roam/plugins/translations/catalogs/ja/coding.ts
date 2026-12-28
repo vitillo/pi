@@ -55,7 +55,6 @@ export const catalog = {
 		home: "ホーム",
 		search: "検索",
 		inbox: "受信トレイ",
-		openInbox: "受信トレイを開く",
 		inboxSubtitle: "エージェントからのリクエスト",
 		inboxCount: (count: string, _single: boolean) => `受信トレイ、${count}件のリクエストが回答待ち`,
 		inboxBadgeOverflow: "99+",

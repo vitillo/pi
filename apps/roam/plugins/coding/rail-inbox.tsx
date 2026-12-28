@@ -1,16 +1,6 @@
-// Inbox sits in the rail's foot (`rail-foot.tsx`) or, in the shared phone bar, in the host's right menu. Cmd+K's Open
-// inbox opens it as they do, handled by the app's frame (`InboxCommand`) while the reader is a person and the Inbox
-// isn't shown already.
+// Inbox sits in the rail's foot (`rail-foot.tsx`) or, in the shared phone bar, in the host's right menu.
 
-import type { FacetSelf } from "@earendil-works/pi-roam/v1";
-import {
-	type Command,
-	command,
-	InboxIcon,
-	namedContext,
-	useCommand,
-	useMessages,
-} from "@earendil-works/pi-roam/v1/web";
+import { InboxIcon, namedContext, useMessages } from "@earendil-works/pi-roam/v1/web";
 import { usePhoneNavigation } from "@earendil-works/pi-roam/v1/web/chrome";
 import { type ReactNode, useContext, useMemo } from "react";
 import shell from "./coding.module.css";
@@ -27,25 +17,6 @@ type RailInboxEntry = {
 
 const RailInbox = namedContext<RailInboxEntry | undefined>(codingPlugin.id("rail-inbox"), undefined);
 export const RailInboxProvider = RailInbox.Provider;
-
-/** Open inbox: the Inbox in the main area. */
-export const OpenInbox: Command = {
-	id: codingPlugin.id("open-inbox"),
-	title: messages.message("openInbox"),
-	icon: InboxIcon,
-};
-
-/** Declares Open inbox from the coding plugin's web facet. */
-export function inboxCommand(self: FacetSelf): void {
-	command(self, OpenInbox);
-}
-
-/** The app frame's Open inbox, while there is an Inbox to open and it isn't shown. */
-export function InboxCommand() {
-	const inbox = useContext(RailInbox);
-	useCommand(OpenInbox, inbox !== undefined && inbox.close === undefined ? inbox.open : undefined);
-	return null;
-}
 
 /** Both entries announce the exact count, including when the menu shows 99+ or the rail shows a dot. */
 export function useRailInbox() {

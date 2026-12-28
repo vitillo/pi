@@ -38,7 +38,7 @@ import { RailThingsCommands } from "./pane-commands.tsx";
 import { RailCompactTop } from "./rail-compact-top.tsx";
 import { RailPinsProvider, RailRootProvider, StartPlaceProvider, useRailModel } from "./rail-data.tsx";
 import { RailFoot, type RailFootFrame } from "./rail-foot.tsx";
-import { InboxCommand, RailInboxProvider } from "./rail-inbox.tsx";
+import { RailInboxProvider } from "./rail-inbox.tsx";
 import { FocusTitle } from "./screen-title.tsx";
 import { RoutedSessionFrame } from "./session-frame.tsx";
 import { codingManage, useRailExit } from "./settings-route.tsx";
@@ -143,7 +143,6 @@ function Frame({
 						<AppFrame compact={compact} drawer={drawer} foot={foot} rail={rail}>
 							<AppCommands focus={focus} path={path} railRoot={railRoot} route={route} />
 							<RailThingsCommands show={showThings} shown={thingsShown} />
-							<InboxCommand />
 							{routedInbox ? (
 								<Inset>
 									{person === undefined ? (

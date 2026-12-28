@@ -55,7 +55,6 @@ export const catalog = {
 		home: "홈",
 		search: "검색",
 		inbox: "받은 편지함",
-		openInbox: "받은 편지함 열기",
 		inboxSubtitle: "에이전트의 요청",
 		inboxCount: (count: string, _single: boolean) => `받은 편지함, 대기 중인 요청 ${count}건`,
 		inboxBadgeOverflow: "99+",

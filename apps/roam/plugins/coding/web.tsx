@@ -42,7 +42,6 @@ import { codingPlugin } from "./plugin.ts";
 import { ProjectMake } from "./project-make.tsx";
 import { ProjectScreen } from "./project-screen.tsx";
 import { RailFootViewImpl } from "./rail-foot-view.tsx";
-import { inboxCommand } from "./rail-inbox.tsx";
 import { railKeys } from "./rail-keys.ts";
 import { RailRowViewImpl } from "./rail-row-view.tsx";
 import { SearchSection } from "./rail-search.tsx";
@@ -112,7 +111,6 @@ export default defineFacet((host, self) => {
 	]);
 	codingCommands(self);
 	paneCommands(self);
-	inboxCommand(self);
 	railKeys(self);
 	pageHold(self, CodingCommandsHold);
 	self.contribute(Translations, messages.translations);

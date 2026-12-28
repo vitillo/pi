@@ -138,7 +138,6 @@ export const catalog = {
 		showSidebar: "显示侧边栏",
 		hideSidebar: "隐藏侧边栏",
 		closeSidePanel: "关闭侧面板",
-		openInbox: "打开收件箱",
 		hide: "在此停用",
 		show: "在此启用",
 		share: "共享…",

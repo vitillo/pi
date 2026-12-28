@@ -56,7 +56,6 @@ export const catalog = {
 		home: "首頁",
 		search: "搜尋",
 		inbox: "收件匣",
-		openInbox: "開啟收件匣",
 		inboxSubtitle: "來自 Agent 的請求",
 		inboxCount: (count: string, _single: boolean) => `收件匣，${count} 個請求待處理`,
 		inboxBadgeOverflow: "99+",

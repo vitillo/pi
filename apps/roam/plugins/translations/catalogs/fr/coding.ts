@@ -55,7 +55,6 @@ export const catalog = {
 		home: "Accueil",
 		search: "Rechercher",
 		inbox: "Boîte de réception",
-		openInbox: "Ouvrir la boîte de réception",
 		inboxSubtitle: "Demandes de vos agents",
 		inboxCount: (count: string, single: boolean) =>
 			single

@@ -184,7 +184,6 @@ export const messages = codingPlugin.messages({
 		showSidebar: "Show sidebar",
 		hideSidebar: "Hide sidebar",
 		closeSidePanel: "Close side panel",
-		openInbox: "Open Inbox",
 		hide: "Disable here",
 		show: "Enable here",
 		share: "Share…",

@@ -55,7 +55,6 @@ export const catalog = {
 		home: "Startseite",
 		search: "Suchen",
 		inbox: "Posteingang",
-		openInbox: "Posteingang öffnen",
 		inboxSubtitle: "Anfragen deiner Agenten",
 		inboxCount: (count: string, single: boolean) =>
 			single ? `Posteingang, ${count} offene Anfrage` : `Posteingang, ${count} offene Anfragen`,
