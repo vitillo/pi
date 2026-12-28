@@ -4,7 +4,6 @@
 // words still select; the field's own controls have Elanor's): the More menu takes no focus either.
 
 import { Composer, IconButton } from "@earendil-works/elanor-react";
-import type { TableItem } from "@earendil-works/pi-roam/v1";
 import type { MentionWhere } from "@earendil-works/pi-roam/v1/mentions";
 import {
 	MoreHorizIcon,
@@ -17,11 +16,9 @@ import {
 import { type MouseEvent, useMemo } from "react";
 import type { MessageChip } from "./chips.tsx";
 import styles from "./composer.module.css";
-import { type ComposerButtonProps, type ComposerPart, ComposerParts } from "./contract.web.ts";
+import { type ButtonPart, buttonParts } from "./composer-parts.ts";
+import { type ComposerButtonProps, ComposerParts } from "./contract.web.ts";
 import { messages } from "./messages.ts";
-
-/** A button entry of `ComposerParts`. */
-type ButtonPart = Extract<ComposerPart, { readonly slot: "controls" | "footer" | "below" }>;
 
 /** How many buttons of a slot a phone shows before the rest go into More. */
 const PHONE_BUTTONS = 2;
@@ -32,7 +29,7 @@ export function ComposerButtons(props: { readonly slot: ButtonPart["slot"]; read
 	const narrow = useNarrowViewport();
 	const actions = Composer.useActions<MessageChip>();
 	const { slot, where } = props;
-	const buttons = useMemo(() => buttonsOf(parts, slot), [parts, slot]);
+	const { buttons, registrars } = useMemo(() => buttonParts(parts, slot, where), [parts, slot, where]);
 	const button = useMemo<ComposerButtonProps>(
 		() => ({
 			where,
@@ -43,12 +40,15 @@ export function ComposerButtons(props: { readonly slot: ButtonPart["slot"]; read
 		}),
 		[actions, where],
 	);
-	if (buttons.length === 0) return null;
+	if (buttons.length === 0 && registrars.length === 0) return null;
 	// The row under the frame wraps instead: it has the column's width to itself.
 	const shown = narrow && slot !== "below" ? buttons.slice(0, PHONE_BUTTONS) : buttons;
 	const more = buttons.slice(shown.length);
 	return (
 		<>
+			{registrars.map(({ part, component: Registrar }) => (
+				<Registrar key={part} {...button} />
+			))}
 			{shown.map(({ part, component: Button }) => (
 				// biome-ignore lint/a11y/noStaticElementInteractions: no control of its own; it keeps a press on its button from moving the focus.
 				<span className={styles.entry} key={part} onMouseDown={keepFocus}>
@@ -63,16 +63,6 @@ export function ComposerButtons(props: { readonly slot: ButtonPart["slot"]; read
 			)}
 		</>
 	);
-}
-
-/** The button entries of `slot` in `parts`, in plugin order. */
-function buttonsOf(
-	parts: ReadonlyMap<string, TableItem<ComposerPart>> | undefined,
-	slot: ButtonPart["slot"],
-): readonly ButtonPart[] {
-	const found: ButtonPart[] = [];
-	for (const { value } of parts?.values() ?? []) if (value.slot === slot) found.push(value);
-	return found;
 }
 
 /**

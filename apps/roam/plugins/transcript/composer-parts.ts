@@ -6,10 +6,33 @@
 import type { ComposerSuggestionTrigger } from "@earendil-works/elanor-react";
 import type { RegistryConflict, RegistryTable, TableItem } from "@earendil-works/pi-roam/v1";
 import { collectedByKey } from "@earendil-works/pi-roam/v1";
+import type { MentionWhere } from "@earendil-works/pi-roam/v1/mentions";
 import type { ComposerPart } from "./contract.web.ts";
 
 /** A suggestions entry of `ComposerParts`. */
 type SuggestionPart = Extract<ComposerPart, { readonly slot: "suggestions" }>;
+
+/** A button entry of `ComposerParts` (`controls`, `footer`, `below`). */
+export type ButtonPart = Extract<ComposerPart, { readonly slot: "controls" | "footer" | "below" }>;
+
+/**
+ * The button entries of `slot` that draw at `where`, in plugin order, and the registrars of `slot` (mounted, never
+ * counted). An entry whose `shows` says no is left out here, before a phone takes its two buttons.
+ */
+export function buttonParts(
+	parts: ReadonlyMap<string, TableItem<ComposerPart>> | undefined,
+	slot: ButtonPart["slot"],
+	where: MentionWhere,
+): { readonly buttons: readonly ButtonPart[]; readonly registrars: readonly ButtonPart[] } {
+	const buttons: ButtonPart[] = [];
+	const registrars: ButtonPart[] = [];
+	for (const { value } of parts?.values() ?? []) {
+		if (value.slot !== slot) continue;
+		if (value.registers === true) registrars.push(value);
+		else if (value.shows === undefined || value.shows(where)) buttons.push(value);
+	}
+	return { buttons, registrars };
+}
 
 /**
  * `ComposerParts`' value: every plugin's parts by part name (`collectedByKey`), less a suggestions entry whose

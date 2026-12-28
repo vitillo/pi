@@ -6,7 +6,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { RegistryConflict } from "@earendil-works/pi-roam/v1";
-import { composerParts } from "../composer-parts.ts";
+import type { MentionWhere } from "@earendil-works/pi-roam/v1/mentions";
+import { buttonParts, composerParts } from "../composer-parts.ts";
 import type { ComposerPart } from "../contract.web.ts";
 
 /** A mentions entry named `part` on `trigger`. */
@@ -49,5 +50,60 @@ describe("the composer parts' triggers", () => {
 		assert.equal(reported.length, 1);
 		assert.deepEqual(reported[0]!.plugins, ["a", "b"]);
 		assert.match(reported[0]!.message, /b\.slash triggers on "\/" as a\.slash does, otherwise/);
+	});
+});
+
+/** A button part of `slot`, drawn by nothing (the selection never renders it). */
+const button = (
+	slot: "controls" | "footer" | "below",
+	part: string,
+	extra: { shows?: (where: MentionWhere) => boolean; registers?: true } = {},
+): ComposerPart => ({ slot, part, component: () => null, ...extra });
+
+/** `ComposerParts`' map of `list` by part name, as the registry composes it. */
+const partsMap = (list: readonly ComposerPart[]) =>
+	new Map(list.map((value) => [value.part, { value, plugin: "test" }]));
+
+describe("the composer's button parts", () => {
+	// A start screen: no session. The selection reads only `session`, so the workspace is a placeholder.
+	const startScreen = { workspace: "workspace" as MentionWhere["workspace"] } satisfies MentionWhere;
+
+	it("leave out a button whose shows says no at this composer", () => {
+		const parts = partsMap([
+			button("footer", "in-session", { shows: (where) => where.session !== undefined }),
+			button("footer", "always"),
+		]);
+		const found = buttonParts(parts, "footer", startScreen);
+		assert.deepEqual(
+			found.buttons.map((item) => item.part),
+			["always"],
+		);
+	});
+
+	it("keep a button whose shows says yes, in plugin order", () => {
+		const parts = partsMap([
+			button("footer", "first", { shows: () => true }),
+			button("footer", "second", { shows: () => true }),
+		]);
+		const found = buttonParts(parts, "footer", startScreen);
+		assert.deepEqual(
+			found.buttons.map((item) => item.part),
+			["first", "second"],
+		);
+	});
+
+	it("mount a registrar without counting it as a button", () => {
+		const parts = partsMap([button("footer", "bridge", { registers: true })]);
+		const found = buttonParts(parts, "footer", startScreen);
+		assert.deepEqual(found.buttons, []);
+		assert.deepEqual(
+			found.registrars.map((item) => item.part),
+			["bridge"],
+		);
+	});
+
+	it("take only the entries of the slot asked for", () => {
+		const parts = partsMap([button("controls", "voice")]);
+		assert.deepEqual(buttonParts(parts, "footer", startScreen), { buttons: [], registrars: [] });
 	});
 });

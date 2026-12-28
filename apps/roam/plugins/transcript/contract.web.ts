@@ -1272,9 +1272,9 @@ export type TextItem = {
  * or `spaces` is reported and left out.
  */
 export type ComposerPart =
-	| { readonly slot: "controls"; readonly part: string; readonly component: ComponentType<ComposerButtonProps> }
-	| { readonly slot: "footer"; readonly part: string; readonly component: ComponentType<ComposerButtonProps> }
-	| { readonly slot: "below"; readonly part: string; readonly component: ComponentType<ComposerButtonProps> }
+	| ComposerButtonPart<"controls">
+	| ComposerButtonPart<"footer">
+	| ComposerButtonPart<"below">
 	| { readonly slot: "attach"; readonly part: string; readonly component: ComponentType<AttacherProps> }
 	| {
 			readonly slot: "suggestions";
@@ -1284,6 +1284,20 @@ export type ComposerPart =
 				| { readonly kind: "mentions"; readonly types: "all" | readonly MentionTypeName[] }
 				| { readonly kind: "text"; readonly title: MessageData; readonly source: ComponentType<TextSourceProps> };
 	  };
+
+/**
+ * A button part (`controls`, `footer`, `below`). `shows`, when given, says from the composer's `where` whether the
+ * button draws anything there; a button it says no to takes no slot and never lands in a phone's More popover, so an
+ * empty entry cannot leave an empty More behind. Without it a button counts as shown. `registers: true` marks a part
+ * that mounts only to register the composer with something and never draws: it takes no slot at all.
+ */
+type ComposerButtonPart<Slot extends "controls" | "footer" | "below"> = {
+	readonly slot: Slot;
+	readonly part: string;
+	readonly component: ComponentType<ComposerButtonProps>;
+	readonly shows?: (where: MentionWhere) => boolean;
+	readonly registers?: true;
+};
 
 /** Every plugin's composer parts, by part name in plugin order (the first wins a name; a second is reported). */
 export const ComposerParts = transcriptPlugin.registry<
