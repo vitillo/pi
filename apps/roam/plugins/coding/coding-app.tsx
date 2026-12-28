@@ -112,7 +112,9 @@ function Frame({
 	// Where the start composer makes its session while it shows: the rail selects it.
 	const [startPlace, setStartPlace] = useState<WorkspaceId>();
 	const routedInbox = route.value.kind === "inbox";
-	const model = useRailModel(railRoot, path, routedInbox ? null : focus, startPlace, drawer.close);
+	// The start screen's own place stands in where no composer says one: a replaced `StartComposer` need not.
+	const start = startPlace ?? (route.value.kind === "start" ? route.value.place : undefined);
+	const model = useRailModel(railRoot, path, routedInbox ? null : focus, start, drawer.close);
 	const view = useMemo(() => <RailView model={model} />, [model]);
 	const compact = useMemo(() => <RailCompactTop model={model} />, [model]);
 	const rail = <RailPinsProvider>{view}</RailPinsProvider>;

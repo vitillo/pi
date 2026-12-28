@@ -27,7 +27,8 @@ import {
 	standIn,
 	standInValue,
 } from "@earendil-works/pi-roam/v1/testing/page";
-import { homePath, navigate, PageView, usePageView } from "@earendil-works/pi-roam/v1/web";
+import { componentOf, homePath, navigate, PageView, usePageView } from "@earendil-works/pi-roam/v1/web";
+import { StartComposer } from "@earendil-works/pi-roam/v1/web/coding";
 import { waitFor } from "@testing-library/dom";
 import { at, codingStandIns, DEPLOY_FIX, sessionModels } from "../../../test/coding-stand-ins.tsx";
 import { pathTo } from "../../../test/page-tools.ts";
@@ -283,6 +284,22 @@ describe("the coding app's main area on stand-ins", () => {
 			[{ method: "makeThing", params: { workspace: P3 } }],
 			"one make, in p3",
 		);
+		assert.deepEqual(page.errors, []);
+	});
+
+	it("selects the start screen's place in the rail where StartComposer is replaced (desktop)", async () => {
+		page = await codingStandIns(
+			{
+				address: pathTo([PI, P3], `/-/~new/${PI}?app=${CodingApp}`),
+				viewport: DESKTOP,
+				// As a plugin's own start composer may: it says no place to the rail.
+				components: [componentOf(StartComposer, () => <div data-fake-start="" />, { replaces: true })],
+			},
+			context,
+		);
+		await present("[data-fake-start]");
+		await present(`[data-coding-row='${P3}']`);
+		assert.ok(document.querySelector("[data-coding-row][aria-current]") === null, "p3 is not selected");
 		assert.deepEqual(page.errors, []);
 	});
 

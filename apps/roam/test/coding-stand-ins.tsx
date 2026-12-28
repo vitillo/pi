@@ -281,6 +281,8 @@ export async function codingStandIns(
 		readonly preferences?: Parameters<typeof pageStandIns>[0]["preferences"];
 		/** The contracts whose holds fail from the page's first render (`behavior.failHolds`), with the test's words. */
 		readonly failHolds?: readonly { readonly name: string }[];
+		/** More component stand-ins, beside the transcript's and the composer's. */
+		readonly components?: readonly ComponentEntry[];
 	},
 	context: Context,
 ): Promise<PageStandIns> {
@@ -298,7 +300,7 @@ export async function codingStandIns(
 				...(options.conversations ?? []).map(({ standIn }) => standIn),
 				...(options.serve ?? []),
 			],
-			components: options.conversations === undefined ? COMPONENTS : [],
+			components: [...(options.conversations === undefined ? COMPONENTS : []), ...(options.components ?? [])],
 			// The transcript's list, sized: it draws its rows (jsdom lays nothing out).
 			sizes: [{ selector: "[data-transcript-scroller]", height: 800, width: 600 }],
 			// The mentions plugin's for its registry of mention types (the composer reads it).
