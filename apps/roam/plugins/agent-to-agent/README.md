@@ -27,7 +27,7 @@ Agent to agent thing in effect and either
    the agent network and the inbox.
 
 Each message S starts with gives T one `send` back to S (a reply): no `answer`, no `stop`, nothing more. A reply needs
-both sessions live, nothing else. A message waits for T's run to end (`followUp`) unless it asks to steer; it carries
+both sessions live, nothing else. A message steers T's run under way unless it asks to wait for its end (`steer: false`, `followUp`); it carries
 S's sender block (`<sender kind="agent" session="…">`). A Stop stops whatever runs in T when it lands, and withdraws
 the other sessions' agents' messages queued there.
 

@@ -1,6 +1,6 @@
 // `SessionControl` on a session's worker (`session-control.ts`; target §6, "Inputs from server code"): only the server
 // is admitted. Its calls act on the main conversation the settings name when none is named, and are refused once the
-// session's work ended, touching no closed Durable. `send`: the server's input is placed through the harness's one way
+// session's work ended, touching no closed Durable. `send`: a working agent is steered unless the input asks to queue; the server's input is placed through the harness's one way
 // to start work, its author's sender block first and its text after it, as its own entry kind with the author beside
 // the plugin's data, which readers take apart again; never as a kind the transcript draws itself. `answer`: the newest
 // entry by default, the final answers among more entries oldest first, whether a run works, neither a turn that called
@@ -394,6 +394,27 @@ describe("answer", () => {
 		await controlling((control, ctx) =>
 			refused(control.answer({ conversation: ids.conversation("99") }, ctx), "invalid"),
 		);
+	});
+});
+
+describe("send to a working agent", () => {
+	it("steers the run under way unless told to queue", async () => {
+		const harness = await world.harness(context);
+		const gate = gatedAnswer("first");
+		await controlling(async (control, ctx) => {
+			await control.send({ text: "go", author: CI, requestId: "g" }, ctx);
+			await running(harness);
+			await control.send({ text: "now", author: CI, requestId: "s" }, ctx);
+			await control.send({ text: "later", author: CI, requestId: "q", whenBusy: "followUp" }, ctx);
+		});
+		const queued = (await harness.durable.snapshot(InboxDoc, ROOT_CONVERSATION_ID, context))?.items ?? [];
+		assert.deepEqual(
+			queued.map((item) => item.mode),
+			["steer", "followUp"],
+		);
+		FAUX.setResponses([fauxAssistantMessage("steered"), fauxAssistantMessage("queued")]);
+		gate.resolve();
+		await harness.durable.waitForIdle(context);
 	});
 });
 

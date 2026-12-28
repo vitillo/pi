@@ -2151,7 +2151,7 @@ inputDraft({ kind: "person", person: "p1", name: "Anna" }, "check the build", []
   ```
 - **Inputs from server code** (`SessionControl { session }`, the sessions plugin's, `/v1/sessions`): served on the
   session's worker for the server alone, its `send(ServerInput)` (`{ conversation?, text, author, entry?, requestId,
-  whenBusy? }`; the main conversation when left out, `followUp` by default) is `SessionHarness.submit`: it waits for
+  whenBusy? }`; the main conversation when left out, `steer` by default) is `SessionHarness.submit`: it waits for
   ready and writes the sender block from `author`. The same object gives server code a conversation's newest final
   answers (`answer({ conversation?, entries? })`: among its newest `entries` entries, 1 by default and at most 100,
   oldest first, with whether it works, read in one commit) and a Stop (`stop({ conversation? })`: a person's Stop when a
@@ -4517,7 +4517,7 @@ tools.pi__agent_to_agent__messages__inbox({ session, inbox? })         // the ki
   set it); server code that made a session sets it with `setSessionInbox` (`/v1/server/agent-to-agent`).
 - **How it runs:** the tool calls the thing in effect's method (Use: the agents'); the server decides on reads taken at
   the call and acts as itself through `SessionControl { session: T }`: an input by `{ kind: "agent", session: S, name }`
-  (request id `a2a:<S>:<task>`, `whenBusy: "followUp"` unless it steers), the answers, or a Stop, which also withdraws
+  (request id `a2a:<S>:<task>`, `whenBusy: "steer"` unless it asks to queue), the answers, or a Stop, which also withdraws
   other sessions' agents' messages queued there. The tools are `scope: "main"`: subagents never get them.
 - **What people see:** the inbox at the end of the thing's Settings at a session, and on a session's or a place's Share
   and an invite link's sheet the note "People here can message, read the answers of and stop the other sessions in
@@ -6703,7 +6703,7 @@ here).
   places one input through `SessionControl` as a drawn input of `DocumentComments`
   (`pi.markdown-documents.comments`, data `{ document, name, comments }`, each comment `{ quote, text }` or
   `{ quote: "", deleted: true, text }`; entries placed before the live text also carry a version and each comment's
-  place, which the renderer doesn't show), `whenBusy: "followUp"`, its request id `<document>:<requestId>` (a retry is
+  place, which the renderer doesn't show), `whenBusy: "steer"`, its request id `<document>:<requestId>` (a retry is
   placed once per document). The model reads the person's sender block, then `<document-comments document="…"
   name="…">` with a `<comment>` holding `<quote>` and `<text>` each (`<comment deleted="true">` and its `<text>` for
   one whose text was deleted), every word escaped.

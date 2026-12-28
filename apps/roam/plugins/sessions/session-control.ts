@@ -63,7 +63,8 @@ export function serveSessionControl(host: FacetHost<PiRoamPrincipal>): void {
 						// By its author: two plugins' own ids never take each other's place.
 						requestId: `inputs:${authorKey(author)}:${requestId}`,
 						author,
-						...(whenBusy === undefined ? {} : { whenBusy }),
+						// A message reaches a working agent at its next step unless its sender asked to queue it.
+						whenBusy: whenBusy ?? "steer",
 					};
 					// Cast: the entry's data came through the schema's `unknown`, which is JSON on the wire.
 					await (await open(ctx)).submit(

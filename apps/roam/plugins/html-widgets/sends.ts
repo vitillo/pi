@@ -181,7 +181,7 @@ async function delivered(
 						entry,
 						// Per widget: one widget's send never passes for another's with the same id.
 						requestId: `${widget}:${requestId}`,
-						whenBusy: "followUp",
+						whenBusy: "steer",
 					},
 					root,
 				),
