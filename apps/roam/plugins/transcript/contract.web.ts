@@ -1286,16 +1286,14 @@ export type ComposerPart =
 	  };
 
 /**
- * A button part (`controls`, `footer`, `below`). `shows`, when given, says from the composer's `where` whether the
- * button draws anything there; a button it says no to takes no slot and never lands in a phone's More popover, so an
- * empty entry cannot leave an empty More behind. Without it a button counts as shown. `registers: true` marks a part
- * that mounts only to register the composer with something and never draws: it takes no slot at all.
+ * A button part (`controls`, `footer`, `below`). A button that draws nothing at a composer (its component returns `null`)
+ * takes no slot and never leaves an empty More behind: the composer measures what each draws. `registers: true` marks
+ * a part that mounts only to register the composer with something and never draws: it takes no slot at all.
  */
 type ComposerButtonPart<Slot extends "controls" | "footer" | "below"> = {
 	readonly slot: Slot;
 	readonly part: string;
 	readonly component: ComponentType<ComposerButtonProps>;
-	readonly shows?: (where: MentionWhere) => boolean;
 	readonly registers?: true;
 };
 

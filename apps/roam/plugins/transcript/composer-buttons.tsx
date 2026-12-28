@@ -13,7 +13,7 @@ import {
 	usePopup,
 	useRegistry,
 } from "@earendil-works/pi-roam/v1/web";
-import { type MouseEvent, useMemo } from "react";
+import { type MouseEvent, useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { MessageChip } from "./chips.tsx";
 import styles from "./composer.module.css";
 import { type ButtonPart, buttonParts } from "./composer-parts.ts";
@@ -23,13 +23,19 @@ import { messages } from "./messages.ts";
 /** How many buttons of a slot a phone shows before the rest go into More. */
 const PHONE_BUTTONS = 2;
 
-/** The buttons of `slot`, where the composer writes; renders inside a `Composer.Root`. */
+/**
+ * The buttons of `slot`, where the composer writes; renders inside a `Composer.Root`. A button that draws nothing here
+ * (its component returns `null`, as a chip with nothing running does) takes no slot and is not counted for More: every
+ * button is mounted once in a hidden probe, which reports what it drew (`MeasuredEntry`), and only the drawing ones
+ * are shown.
+ */
 export function ComposerButtons(props: { readonly slot: ButtonPart["slot"]; readonly where: MentionWhere }) {
 	const parts = useRegistry(ComposerParts);
 	const narrow = useNarrowViewport();
 	const actions = Composer.useActions<MessageChip>();
 	const { slot, where } = props;
-	const { buttons, registrars } = useMemo(() => buttonParts(parts, slot, where), [parts, slot, where]);
+	const { buttons, registrars } = useMemo(() => buttonParts(parts, slot), [parts, slot]);
+	const drawing = useDrawing();
 	const button = useMemo<ComposerButtonProps>(
 		() => ({
 			where,
@@ -41,14 +47,20 @@ export function ComposerButtons(props: { readonly slot: ButtonPart["slot"]; read
 		[actions, where],
 	);
 	if (buttons.length === 0 && registrars.length === 0) return null;
+	const drawn = buttons.filter(({ part }) => drawing.report.get(part) !== false);
 	// The row under the frame wraps instead: it has the column's width to itself.
-	const shown = narrow && slot !== "below" ? buttons.slice(0, PHONE_BUTTONS) : buttons;
-	const more = buttons.slice(shown.length);
+	const shown = narrow && slot !== "below" ? drawn.slice(0, PHONE_BUTTONS) : drawn;
+	const more = drawn.slice(shown.length);
 	return (
 		<>
 			{registrars.map(({ part, component: Registrar }) => (
 				<Registrar key={part} {...button} />
 			))}
+			<div hidden>
+				{buttons.map((entry) => (
+					<MeasuredEntry key={entry.part} entry={entry} button={button} onDrawing={drawing.set} />
+				))}
+			</div>
 			{shown.map(({ part, component: Button }) => (
 				// biome-ignore lint/a11y/noStaticElementInteractions: no control of its own; it keeps a press on its button from moving the focus.
 				<span className={styles.entry} key={part} onMouseDown={keepFocus}>
@@ -62,6 +74,49 @@ export function ComposerButtons(props: { readonly slot: ButtonPart["slot"]; read
 				</span>
 			)}
 		</>
+	);
+}
+
+/**
+ * What each button part last drew, by part name: `report` holds the parts that drew nothing (`false`); a part not in it
+ * has not been measured yet and counts as drawing, so it is shown until its measurement says otherwise. `set` is stable.
+ */
+function useDrawing(): {
+	readonly report: ReadonlyMap<string, boolean>;
+	readonly set: (part: string, drew: boolean) => void;
+} {
+	const [report, setReport] = useState<ReadonlyMap<string, boolean>>(() => new Map());
+	const set = useCallback((part: string, drew: boolean) => {
+		setReport((previous) => (previous.get(part) === drew ? previous : new Map(previous).set(part, drew)));
+	}, []);
+	return { report, set };
+}
+
+/**
+ * A button mounted in the hidden probe: it reports, before paint and again whenever its DOM changes (a chip's data
+ * arriving or leaving), whether it drew anything.
+ */
+function MeasuredEntry(props: {
+	readonly entry: ButtonPart;
+	readonly button: ComposerButtonProps;
+	readonly onDrawing: (part: string, drew: boolean) => void;
+}) {
+	const { entry, button, onDrawing } = props;
+	const { part, component: Button } = entry;
+	const ref = useRef<HTMLSpanElement>(null);
+	useLayoutEffect(() => {
+		const node = ref.current;
+		if (node === null) return;
+		const report = () => onDrawing(part, node.hasChildNodes());
+		report();
+		const observer = new MutationObserver(report);
+		observer.observe(node, { childList: true, subtree: true });
+		return () => observer.disconnect();
+	}, [part, onDrawing]);
+	return (
+		<span ref={ref}>
+			<Button {...button} />
+		</span>
 	);
 }
 
