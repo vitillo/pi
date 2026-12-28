@@ -343,12 +343,6 @@ export function harnessRuntime(self: StoreSelf<PiRoamPrincipal>): void {
 		location: (conversation, context) => opened.value.settings.location(conversationId(conversation), context),
 		locations,
 		env: (location, context) => opened.value.parts.env(location, context),
-		resolveApproval: (requestId, value) => {
-			for (const hook of runHooks.value) {
-				if (hook.resolveApproval?.(requestId, value) === true) return true;
-			}
-			return false;
-		},
 		codemodeSandbox: () => workerSandbox(runtime.value.codemode),
 		codemodeMaxOutputTokens: () => {
 			const now = codemodeIn(chosen);

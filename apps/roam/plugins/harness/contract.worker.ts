@@ -24,7 +24,6 @@ import type {
 	Workspace,
 } from "@earendil-works/pi-roam/v1";
 import type { AgentKind } from "@earendil-works/pi-roam/v1/sessions";
-import type { RequestSettledValue } from "@earendil-works/pi-roam/v1/worker";
 import type {
 	ChatDigest,
 	ConversationKey,
@@ -277,8 +276,6 @@ export type OpenHarness = {
 	readonly locations: Watchable<Readonly<Record<ConversationKey, Location>>>;
 	/** The execution environment at `location`, as the agents' tools get it there (`undefined`: none there). */
 	env(location: LocationInput, context: Context): Promise<ExecutionEnv | undefined>;
-	/** Resolves an in-flight external backend approval waiting inside a running task. */
-	resolveApproval?(requestId: string, value: RequestSettledValue): boolean;
 	/** Creates a QuickJS code mode sandbox on the worker's script thread configuration. */
 	codemodeSandbox?(): CodemodeSandboxBase;
 	/** Current code mode output token budget (`undefined` when code mode is off or default). */
@@ -324,13 +321,11 @@ export type OpenHarness = {
 export const SessionHarness = harnessPlugin.registry<OpenHarness, OpenHarness | undefined>("session", { version: 1 });
 
 /**
- * Custom run-task hook for external agent backends: creates a Durable task instead of `GenerationTask` and wakes
- * in-flight approval promises.
+ * Custom run-task hook for external agent backends: creates a Durable task instead of `GenerationTask`.
  */
 export type RunTaskHook = {
 	readonly taskKind: string;
 	readonly createTask: RunTaskCreator;
-	readonly resolveApproval?: (requestId: string, value: RequestSettledValue) => boolean;
 };
 
 /** Registered external run-task hooks (`RunTaskHook`). */
