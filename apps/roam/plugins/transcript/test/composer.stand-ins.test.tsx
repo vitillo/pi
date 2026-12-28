@@ -223,6 +223,22 @@ describe("the composer on page stand-ins", () => {
 		assert.deepEqual(w!.page.errors, []);
 	});
 
+	it("typing changes the form field's value and no node of it: a node changed restyles the page at each key", async () => {
+		await opened("&controlled=1");
+		await type("first");
+		const form = document.querySelector<HTMLTextAreaElement>("[data-composer-field] textarea")!;
+		let changes = 0;
+		const nodes = new MutationObserver((records) => {
+			changes += records.length;
+		});
+		nodes.observe(form, { childList: true, characterData: true, subtree: true });
+		await type(" second");
+		await waitFor(() => assert.equal(form.value, "first second"));
+		changes += nodes.takeRecords().length;
+		nodes.disconnect();
+		assert.equal(changes, 0, "its text node stays as it was");
+	});
+
 	it("no Send menu where no session is: nothing works there to steer", async () => {
 		await opened("&controlled=1&noSession=1");
 		await type("first message");

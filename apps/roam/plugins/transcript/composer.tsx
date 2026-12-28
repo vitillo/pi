@@ -75,6 +75,7 @@ import {
 	type HandOver,
 } from "./contract.web.ts";
 import { type DraftStore, useDraftStore } from "./draft.ts";
+import { quietFormValue } from "./form-value.ts";
 import { handOver } from "./handed-sends.tsx";
 import { useKeyboardUp } from "./keyboard.ts";
 import { ChipsProvider } from "./mention-chip.tsx";
@@ -362,7 +363,7 @@ function PersonComposer(props: ComposerProps & { readonly person: PersonId }) {
 	);
 	const field = useMemo(
 		() => (
-			<Composer.InputGroup data-composer-field="">
+			<Composer.InputGroup data-composer-field="" ref={quietFormValue}>
 				<Composer.Prompt
 					aria-label={t("message")}
 					data-message=""
