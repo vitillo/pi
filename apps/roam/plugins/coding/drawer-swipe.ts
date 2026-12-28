@@ -70,10 +70,11 @@ function scrollerTakes(target: Element, root: Element, towardEnd: boolean): bool
 	return false;
 }
 
-/** Whether `target` or an element above it handles its own drags (`touch-action: none`). */
+/** Whether `target` or an element above it handles its own drags (`touch-action: none` or `data-pi-own-horizontal-drag`). */
 function ownsDrags(target: Element): boolean {
 	for (let element: Element | null = target; element !== null; element = element.parentElement)
-		if (getComputedStyle(element).touchAction === "none") return true;
+		if (getComputedStyle(element).touchAction === "none" || element.hasAttribute("data-pi-own-horizontal-drag"))
+			return true;
 	return false;
 }
 
