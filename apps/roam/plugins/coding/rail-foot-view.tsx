@@ -7,7 +7,6 @@ import { Sidebar, Stack, Tooltip } from "@earendil-works/elanor-react";
 import {
 	DockToRightIcon,
 	homePath,
-	InboxIcon,
 	PiMark,
 	SettingsIcon,
 	useLinkHref,
@@ -25,32 +24,9 @@ import { THINGS_ICONS } from "./rail-things-icons.tsx";
 export function RailFootViewImpl({ model }: { readonly model: RailFootModel }) {
 	const { t } = useMessages(messages);
 	const href = useLinkHref();
-	const { frame, settings, inbox, things } = model;
+	const { frame, settings, things } = model;
 	const compact = frame.kind === "sidebar" && frame.collapsed;
 	const side = compact ? "inline-end" : "top";
-	const inboxButton =
-		inbox === undefined ? null : (
-			<RailIconButton
-				aria-current={inbox.pressed ? "page" : undefined}
-				aria-pressed={inbox.pressed}
-				data-coding-inbox-entry=""
-				label={inbox.label}
-				onClick={inbox.toggle}
-				side={side}
-				tip={inbox.tip}
-			>
-				<span className={styles.inboxGlyph}>
-					<InboxIcon />
-					{inbox.waiting ? (
-						<span
-							aria-hidden="true"
-							className={`${styles.unseen} ${styles.inboxDot}`}
-							data-coding-inbox-badge=""
-						/>
-					) : null}
-				</span>
-			</RailIconButton>
-		);
 	const gear =
 		settings === undefined ? null : (
 			<RailIconButton
@@ -92,11 +68,9 @@ export function RailFootViewImpl({ model }: { readonly model: RailFootModel }) {
 			gap="small"
 		>
 			{compact ? null : mark}
-			{compact ? inboxButton : null}
 			{compact ? gear : null}
 			{frame.kind === "sidebar" ? <Collapse collapsed={compact} /> : null}
 			{compact ? mark : null}
-			{compact ? null : inboxButton}
 			{compact ? null : (
 				<RailIconButton
 					data-coding-things-switch={things.shown}

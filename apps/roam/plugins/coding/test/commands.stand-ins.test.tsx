@@ -332,10 +332,6 @@ describe("the coding app's commands", () => {
 			await pickRow(page, "Open Inbox");
 			await waitFor(menuClosed);
 			await waitFor(() => assert.ok(page!.history.url.includes("/-/~inbox?"), page!.history.url));
-			// The rail's Inbox button pressed: the frame drew the Inbox, its command's handler decided again.
-			await waitFor(() =>
-				assert.ok(document.querySelector("[data-coding-inbox-entry][aria-pressed='true']") !== null, "pressed"),
-			);
 			await openMenu(page, "New session");
 			assert.ok(!menuRows().includes("Open Inbox"), menuRows().join(", "));
 		});

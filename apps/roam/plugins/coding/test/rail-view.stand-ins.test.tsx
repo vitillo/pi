@@ -230,10 +230,7 @@ for (const viewport of [DESKTOP, PHONE]) {
 			const foot = viewport.phone
 				? "[data-coding-drawer] [data-coding-rail-foot]"
 				: "[data-coding-sidebar] [data-coding-rail-foot]";
-			const inbox = await present(`${foot} [data-coding-inbox-entry]`);
 			assert.equal(search.textContent, "Search");
-			assert.match(inbox.getAttribute("aria-label") ?? "", /^Inbox/);
-			assert.ok(inbox.nextElementSibling?.matches("[data-coding-things-switch]"), "Inbox left of the things switch");
 			create.focus();
 			for (const next of [more, search]) {
 				await page.user.keyboard("{Tab}");
@@ -246,7 +243,7 @@ for (const viewport of [DESKTOP, PHONE]) {
 				Array.from(sections, (section) => section.dataset.codingSection),
 				["pi.coding.places"],
 			);
-			assert.equal(document.querySelectorAll("[data-coding-inbox-entry]").length, 1);
+			assert.equal(document.querySelectorAll(`${foot} [data-coding-inbox-entry]`).length, 0);
 			await present(`${rail} [data-coding-level='${PI}'] > ul + [data-coding-archive] [data-coding-archive-fold]`);
 			assert.ok(document.querySelector(`${rail} [data-coding-search]`) === null);
 			assert.ok(document.querySelector(`${rail} h3`) === null, "no headings");
