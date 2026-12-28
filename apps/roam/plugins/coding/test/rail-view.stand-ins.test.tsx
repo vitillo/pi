@@ -21,7 +21,7 @@ import assert from "node:assert/strict";
 import { afterEach, describe, it } from "node:test";
 import { BACKGROUND_CONTEXT as context, MyMarks, PublicBase } from "@earendil-works/pi-roam/v1";
 import { mentionPart, WorkspaceMention } from "@earendil-works/pi-roam/v1/mentions";
-import { SessionMention, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
+import { AgentConversation, SessionMention, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { DESKTOP, ids, PHONE, Place, type Viewport } from "@earendil-works/pi-roam/v1/testing";
 import type { PageStandIns } from "@earendil-works/pi-roam/v1/testing/page";
 import { CodingToolsKind } from "@earendil-works/pi-roam/v1/tools";
@@ -87,6 +87,24 @@ describe("the rail", () => {
 		room = 200;
 		await page.user.hover(link);
 		assert.equal(link.hasAttribute("title"), false);
+		assert.deepEqual(page.errors, []);
+	});
+
+	it("holds a session ahead once the mouse rests on its row, nothing as it passes over (desktop)", async () => {
+		page = await codingStandIns({ address: at([PI]), viewport: DESKTOP, builtIns: ["sessions"] }, context);
+		const link = await present(`[data-coding-row='${LOOSE}']`);
+		const held = () =>
+			page!.frames.holds().filter((hold) => hold.contract === AgentConversation.name && hold.params.includes(LOOSE))
+				.length;
+		const rests = () => new Promise((resolve) => setTimeout(resolve, 200));
+		await page.user.hover(link);
+		await page.user.unhover(link);
+		await rests();
+		assert.equal(held(), 0, "passed over: nothing held");
+		await page.user.hover(link);
+		await rests();
+		assert.equal(held(), 1, "rested on: its conversation held before any press");
+		assert.equal(page.history.url, at([PI]), "nothing opened");
 		assert.deepEqual(page.errors, []);
 	});
 

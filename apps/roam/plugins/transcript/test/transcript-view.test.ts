@@ -1553,6 +1553,23 @@ describe("the transcript on a page", { skip: BROWSER_SKIP }, () => {
 						),
 						"Half of the answer, still streaming.",
 					);
+					// Its highlight is styled in the text revealed and nowhere else: each highlight an element matches costs
+					// it a style (`reveal-highlights.ts`).
+					assert.deepEqual(
+						await read(
+							w,
+							`(() => { const hidden = (element) => getComputedStyle(element, "::highlight(elanor-reveal-hidden)").color; const root = document.querySelector("[data-revealing]"); return [hidden(root), hidden(root.querySelector("p")), hidden(document.querySelector("[data-composer]")) === "rgba(0, 0, 0, 0)"]; })()`,
+						),
+						["rgba(0, 0, 0, 0)", "rgba(0, 0, 0, 0)", false],
+					);
+					assert.equal(
+						await read(
+							w,
+							`(() => { const loose = []; const walk = (rules) => { for (const rule of rules) { if (rule.selectorText?.startsWith("::highlight(")) loose.push(rule.selectorText); else if (rule.cssRules) walk(rule.cssRules); } }; for (const sheet of document.styleSheets) walk(sheet.cssRules); return loose.join(", "); })()`,
+						),
+						"",
+						"no highlight is styled for every element",
+					);
 					await w.writer(reduced, (probe) =>
 						probe.stream({ text: "Half of the answer, still streaming. Now whole.", deltas: 1 }, context),
 					);

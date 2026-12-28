@@ -67,6 +67,7 @@ import { DetailCommandHold, menuCommands } from "./menu-commands.tsx";
 import { MessageSenderLine } from "./message-sender.tsx";
 import { messages } from "./messages.ts";
 import { requestEntries } from "./request-entries.tsx";
+import { scopeRevealHighlights } from "./reveal-highlights.ts";
 import { AnswerFootImpl } from "./rows/answer-foot.tsx";
 import { WorkingMarkView } from "./rows/working-mark.tsx";
 import { ScriptDetail } from "./script-detail.tsx";
@@ -80,6 +81,7 @@ import { ThingItemPart } from "./thing-item.tsx";
 import { type TranscriptParts, TranscriptView } from "./transcript-view.tsx";
 
 export default defineFacet((host, self) => {
+	scopeRevealHighlights(document.styleSheets);
 	host.serve(EntryRenderers, {
 		compose: (table, { report }) => collectedByKey<EntryRendererEntry>(table, (entry) => entry.kind, report),
 	});

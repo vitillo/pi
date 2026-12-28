@@ -25,6 +25,7 @@ import {
 	memo,
 	type ReactNode,
 	useCallback,
+	useEffect,
 	useMemo,
 	useRef,
 } from "react";
@@ -48,6 +49,7 @@ export function RailRowViewImpl({ row, model }: { readonly row: RailRow; readonl
 	const preHold = usePreHold();
 	// A press, before its click: what the row's screen holds first is asked for already.
 	const press = useCallback(() => model.press(row, preHold), [model, row, preHold]);
+	const rest = useRest(press);
 	return (
 		<RowLine
 			Line={look.line}
@@ -64,12 +66,38 @@ export function RailRowViewImpl({ row, model }: { readonly row: RailRow; readonl
 			// An inert place's level always shows below it.
 			open={row.kind === "workspace" && (row.presence.kind === "inert" || opening !== "folded")}
 			press={press}
+			rest={rest}
 			row={row}
 			rowIcon={look.icon.kind === "row" ? look.icon.component : undefined}
 			selected={selected}
 			source={model.source}
 			toggle={model.toggle}
 		/>
+	);
+}
+
+/** How long the mouse rests on a row before the row's screen is held ahead: passing over the rail holds nothing. */
+const REST_MS = 100;
+
+/** A mouse's coming onto a row and its leaving it. */
+type Rest = { readonly enter: () => void; readonly leave: () => void };
+
+/**
+ * Calls `press` once the mouse rests on the row: the time from there to the click then loads what the click opens (a
+ * session's worker that stopped starts, which takes the longest).
+ */
+function useRest(press: () => void): Rest {
+	const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+	useEffect(() => () => clearTimeout(timer.current), []);
+	return useMemo(
+		() => ({
+			enter: () => {
+				clearTimeout(timer.current);
+				timer.current = setTimeout(press, REST_MS);
+			},
+			leave: () => clearTimeout(timer.current),
+		}),
+		[press],
 	);
 }
 
@@ -92,10 +120,12 @@ const RowLine = memo(function RowLine({
 	mention,
 	source,
 	press,
+	rest,
 }: {
 	readonly row: RailRow;
 	readonly href: string;
 	readonly press: () => void;
+	readonly rest: Rest;
 	readonly address: RailModel["addressOf"];
 	readonly mention: MentionPart | undefined;
 	readonly rowIcon: ComponentType<{ readonly row: RailRow }> | undefined;
@@ -160,7 +190,11 @@ const RowLine = memo(function RowLine({
 					className={styles.link}
 					href={href}
 					onDragStart={mention === undefined ? undefined : (event) => dragRow(event, row, mention, address(href))}
-					onMouseEnter={(event) => titleClipped(event, row.name)}
+					onMouseEnter={(event) => {
+						titleClipped(event, row.name);
+						if (!selected) rest.enter();
+					}}
+					onMouseLeave={rest.leave}
 					// The primary button's or a touch's press: the click that follows opens the row.
 					onPointerDown={(event) => {
 						events.onPointerDown?.(event);

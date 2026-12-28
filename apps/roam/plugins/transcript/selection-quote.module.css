@@ -68,7 +68,10 @@
 	font: var(--semantic-typography-ui-secondary);
 }
 
-/* Soft highlight over the quoted passage while the inline comment form is open. */
-::highlight(pi-transcript-selection-quote) {
+/*
+ * Soft highlight over the quoted passage while the inline comment form is open. Never for every element: Chromium
+ * computes one more style for each highlight an element matches, painted or not.
+ */
+:where([data-quote-highlighted], [data-quote-highlighted] *)::highlight(pi-transcript-selection-quote) {
 	background-color: var(--semantic-color-background-fill-ghost-information-hover);
 }

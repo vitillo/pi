@@ -243,13 +243,20 @@
 	user-select: text;
 }
 
-/* The words of the comments not sent yet, where the document shows them. */
-::highlight(pi-markdown-documents-comments) {
+/*
+ * The words of the comments not sent yet, where the document shows them. Never for every element: Chromium computes one
+ * more style for each highlight an element matches, painted or not.
+ */
+:where([data-pi-markdown-documents-comments], [data-pi-markdown-documents-comments] *)::highlight(
+		pi-markdown-documents-comments
+	) {
 	background-color: var(--semantic-color-background-fill-ghost-warning-hover);
 }
 
 /* The passage currently being commented on while the popover is open. */
-::highlight(pi-markdown-documents-writing) {
+:where([data-pi-markdown-documents-writing], [data-pi-markdown-documents-writing] *)::highlight(
+		pi-markdown-documents-writing
+	) {
 	background-color: var(--semantic-color-background-fill-secondary-warning);
 }
 

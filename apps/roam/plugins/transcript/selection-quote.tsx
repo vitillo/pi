@@ -25,6 +25,9 @@ export const MAX_SELECTION_QUOTE_LENGTH = 8_000;
 /** CSS Custom Highlight name painted while the inline comment form is open. */
 const HIGHLIGHT_NAME = "pi-transcript-selection-quote";
 
+/** On the container while the highlight has a range in it: only there its rule matches (selection-quote.module.css). */
+const HIGHLIGHTED = "data-quote-highlighted";
+
 /** Minimum margin from viewport edges when placing the floating bubble or comment form. */
 const VIEWPORT_MARGIN = 8;
 
@@ -295,13 +298,16 @@ export function SelectionQuote({
 		const highlight = CSS.highlights.get(HIGHLIGHT_NAME) ?? new Highlight();
 		CSS.highlights.set(HIGHLIGHT_NAME, highlight);
 		highlight.add(form.range);
+		const highlighted = container.current;
+		highlighted?.setAttribute(HIGHLIGHTED, "");
 		return () => {
+			highlighted?.removeAttribute(HIGHLIGHTED);
 			highlight.delete(form.range);
 			if (highlight.size === 0 && CSS.highlights.get(HIGHLIGHT_NAME) === highlight) {
 				CSS.highlights.delete(HIGHLIGHT_NAME);
 			}
 		};
-	}, [form]);
+	}, [form, container]);
 
 	// Position the floating bubble right beside the selection before paint.
 	useLayoutEffect(() => {

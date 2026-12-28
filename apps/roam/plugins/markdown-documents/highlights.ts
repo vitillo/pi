@@ -46,7 +46,10 @@ export function useCommentHighlights(
 		const highlight = CSS.highlights.get(name) ?? new Highlight();
 		CSS.highlights.set(name, highlight);
 		for (const range of ranges) highlight.add(range);
+		// Only there the highlight's rule matches (documents.module.css).
+		element.setAttribute(`data-${name}`, "");
 		return () => {
+			element.removeAttribute(`data-${name}`);
 			for (const range of ranges) highlight.delete(range);
 			if (highlight.size === 0 && CSS.highlights.get(name) === highlight) CSS.highlights.delete(name);
 		};
