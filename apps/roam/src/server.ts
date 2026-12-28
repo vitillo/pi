@@ -211,7 +211,7 @@ export type ServerOptions = {
 	readonly keepPort?: (port: number) => Promise<void>;
 	/** How a session's worker process starts. */
 	readonly worker: { readonly entry: string; readonly execArgv: readonly string[] };
-	/** How long a worker idles before it stops itself: 5 minutes by default. */
+	/** How long a worker idles before it stops itself: 60 minutes by default. */
 	readonly workerIdleMs?: number;
 	/** Pi Roam's version, for the command's `status`. */
 	readonly version: string;
@@ -307,8 +307,8 @@ export type RunningServer = {
 	close(context: Context): Promise<void>;
 };
 
-/** How long a worker idles before it stops itself, by default. */
-export const IDLE_MS = 5 * 60_000;
+/** How long a worker idles before it stops itself, by default: long enough that going back to a session finds it awake. */
+export const IDLE_MS = 60 * 60_000;
 
 /** This module: the start script of a server in a test's process (`ServerOptions.bases`'s `bootstrap`). */
 export const SERVER_MODULE = import.meta.filename;

@@ -92,7 +92,7 @@ const NO_LANGUAGE_PICK = defineFacet((host) => {
  * the base's facet as its real host has it, with a directory of its own (a new temporary one, removed at the close):
  * the server's `ServerRuntime` (it does not listen, starts no session worker and applies nothing) and the things
  * layer, as a Pi's server has them in its core, or the worker's
- * `WorkerRuntime` and `WorkerBusy`, with its idle time `idleMs` (5 minutes by default) and `close`, what its
+ * `WorkerRuntime` and `WorkerBusy`, with its idle time `idleMs` (60 minutes by default) and `close`, what its
  * `WorkerRuntime.close` does (nothing by default; a real worker exits).
  */
 export type TestedFacet =

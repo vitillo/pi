@@ -4534,7 +4534,7 @@ server starts it once when it could have lost it. There is no waker on the serve
   with a deadline (`wake().at`), the harness counts the worker busy (`WorkerBusy`), and its own timer, armed for the
   earliest sleep, wakes the sleep when it is due. A conversation whose run is busy but whose work is all parked (a call
   a gate holds for an answer, a script waiting on such calls) is not work: Durable reports neither, and the worker
-  stops after its idle time (5 minutes), as for any idle worker, with the run still busy in its transcript and its
+  stops after its idle time (60 minutes), as for any idle worker, with the run still busy in its transcript and its
   row; delivering the answer holds the worker, which starts it again. The cost: a session that
   sleeps until a far time keeps its worker up until then. The reporter hands each change of the earliest sleep's
   deadline (`wakeAt`) and of `wake().active` (`active`; the open harness's `deadline` and `active`) to A's row.

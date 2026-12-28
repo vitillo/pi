@@ -244,7 +244,7 @@ contribute(host, controlPlugin.id("stop"), (self) => {
   began to read is not whole (a server that stalled half way through writing one). It says `outdated` or `locked`,
   `ready`, `reloaded` (control messages beside the link's frames on IPC, `src/api/v1/shared/control.ts`). Stopping, it
   closes its host, then its store, and exits within 3 s (`FORCED_EXIT_MS`, `src/worker.ts`).
-- **Idle:** the runner's worker facet calls `close` after `idleMs` (5 min, `IDLE_MS` in `src/server.ts`; 300 ms under
+- **Idle:** the runner's worker facet calls `close` after `idleMs` (60 min, `IDLE_MS` in `src/server.ts`; 300 ms under
   `testServer`) with no references, calls, jobs or lingering objects and a `WorkerBusy` sum of 0. `end()` runs the
   `atEnd` steps, then closes; an ending worker takes no reload.
 - **The exit counts** once its link closed and the commits its calls queued settled. Runners report each worker's
