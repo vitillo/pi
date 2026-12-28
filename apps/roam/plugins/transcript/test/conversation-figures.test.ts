@@ -41,7 +41,7 @@ const usage = (cacheRead: number, cacheWrite: number, input: number, output = 0,
 	cacheRead,
 	cacheWrite,
 	totalTokens: input + output + cacheRead + cacheWrite,
-	cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total },
+	cost: { input: total, output: 0, cacheRead: 0, cacheWrite: 0, total },
 });
 
 const NONE = usage(0, 0, 0);
@@ -185,6 +185,16 @@ describe("what the conversation spent", () => {
 		assert.equal(spent?.input, 6);
 		assert.equal(spent?.cost.total, 1.75);
 		assert.equal(cacheHitRate(spent!), 150 / 166);
+	});
+
+	it("counts no total recorded without its rows, and keeps a provider's billed amount over priced rows", () => {
+		const rowless = usage(1, 1, 1, 1, 0);
+		rowless.cost.total = 46.49;
+		const billed = usage(1, 1, 1, 1, 0.5);
+		billed.cost.total = 0.6;
+		billed.cost.totalFromProvider = true;
+		const spent = spentOf({ models: { "faux/rowless": rowless, "faux/billed": billed }, tools: {} });
+		assert.equal(spent.cost.total, 0.6);
 	});
 });
 

@@ -206,6 +206,15 @@ function heldChars(block: object): number | undefined {
 	return "chars" in held && typeof held.chars === "number" ? held.chars : undefined;
 }
 
+/**
+ * The total to show beside `cost`'s rows: their sum, so a total recorded without them (a subscription's API price, as
+ * Claude Code turns once stored it) never stands over rows of zero. A provider's billed amount is kept over priced rows.
+ */
+export function shownCost(cost: Usage["cost"]): number {
+	const rows = cost.input + cost.output + cost.cacheRead + cost.cacheWrite;
+	return cost.totalFromProvider === true && rows > 0 ? cost.total : rows;
+}
+
 /** What a conversation spent: every bucket of its ledger summed, tokens and cost by kind. */
 export function spentOf(ledger: UsageLedger): Usage {
 	const sum = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0 };
@@ -221,7 +230,7 @@ export function spentOf(ledger: UsageLedger): Usage {
 			cost.output += usage.cost.output;
 			cost.cacheRead += usage.cost.cacheRead;
 			cost.cacheWrite += usage.cost.cacheWrite;
-			cost.total += usage.cost.total;
+			cost.total += shownCost(usage.cost);
 		}
 	}
 	return { ...sum, cost };

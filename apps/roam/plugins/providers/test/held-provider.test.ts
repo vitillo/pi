@@ -12,11 +12,13 @@
 
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { type Api, type Model, PluginError } from "@earendil-works/pi-roam/v1";
+import { type Api, type Model, PluginError, type Provider } from "@earendil-works/pi-roam/v1";
 import {
+	type AssistantMessageEvent,
 	createModels,
 	fauxAssistantMessage,
 	fauxProvider,
+	lazyStream,
 	type SimpleStreamOptions,
 } from "@earendil-works/pi-roam/v1/worker";
 import type { InterfaceHeld } from "@earendil-works/pi-roam/v1/worker/harness";
@@ -71,6 +73,40 @@ describe("a held model provider's request", () => {
 		});
 		assert.equal(answer.stopReason, "stop");
 		assert.deepEqual(seen, { baseUrl: "https://account.example.invalid", provider: "recording" });
+	});
+
+	it("records no cost under a plan's sign-in, and the model's price under a key", async () => {
+		for (const [method, expected] of [
+			["oauth", 0],
+			["api_key", 3],
+		] as const) {
+			const code = {
+				...faux.provider,
+				auth: { oauth: { isSubscription: true } } as unknown as Provider["auth"],
+				streamSimple: (model: Model<Api>) =>
+					lazyStream(model, async () =>
+						(async function* (): AsyncGenerator<AssistantMessageEvent> {
+							const message = fauxAssistantMessage("ok");
+							message.usage.cost = { input: 1, output: 2, cacheRead: 0, cacheWrite: 0, total: 3 };
+							yield { type: "done", reason: "stop", message };
+						})(),
+					),
+			};
+			const catalog = { ...faux.provider.getModels()[0]!, provider: "P" };
+			const account = held({ apiKey: "test" });
+			Object.assign(account.ref.info.value, { method });
+			const provider = heldProvider(account, {
+				...modelsSource(() => [catalog]),
+				code: async () => code,
+				sent: unheard,
+				dispatchable: () => true,
+			});
+			const models = createModels();
+			models.setProvider(provider);
+			const answer = await models.completeSimple(models.getModel("P", "m")!, { messages: HI });
+			assert.equal(answer.usage.cost.total, expected, method);
+			assert.equal(answer.usage.cost.output, expected === 0 ? 0 : 2, method);
+		}
 	});
 
 	it("refuses a model the provider no longer holds, never sending it", async () => {

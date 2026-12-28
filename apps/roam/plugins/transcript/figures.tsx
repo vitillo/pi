@@ -8,7 +8,7 @@
 import { Meter, Skeleton } from "@earendil-works/elanor-react";
 import { Popover, useMessages, usePopup } from "@earendil-works/pi-roam/v1/web";
 import { type ReactNode, type RefObject, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { cacheHitRate, promptOf, spentOf, transcriptFigures, type Usage } from "./conversation-figures.ts";
+import { cacheHitRate, promptOf, shownCost, spentOf, transcriptFigures, type Usage } from "./conversation-figures.ts";
 import type { ConversationModel } from "./conversation-model.ts";
 import styles from "./figures.module.css";
 import { costFigure, messages } from "./messages.ts";
@@ -246,7 +246,9 @@ function CostDetail({ last, spent }: { last: Usage | undefined; spent: Usage | u
 	return (
 		<Section
 			figure={t("money", cost?.total ?? 0)}
-			foot={<Foot label={t("costLast")}>{last === undefined ? t("noFigure") : t("money", last.cost.total)}</Foot>}
+			foot={
+				<Foot label={t("costLast")}>{last === undefined ? t("noFigure") : t("money", shownCost(last.cost))}</Foot>
+			}
 			parts={[
 				part("input", t("costInput"), cost?.input ?? 0),
 				part("output", t("costOutput"), cost?.output ?? 0),

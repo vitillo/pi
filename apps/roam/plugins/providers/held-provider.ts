@@ -177,6 +177,11 @@ export function heldProvider(held: InterfaceHeld<typeof ModelProvider>, source: 
 			model,
 			async () => {
 				const provider = await source.code(kind);
+				// A plan's sign-in (Kimi Coding's is its API key) pays for no request: no cost, not the API price.
+				const planned =
+					provider.id === "kimi-coding" ||
+					(ref.info.value.method === "oauth" && provider.auth.oauth?.isSubscription === true);
+				const priced = (events: AssistantMessageEventStream) => (planned ? uncharged(events) : events);
 				if (binding === undefined) {
 					const now = chatOf(definedNow(model.id).model);
 					// The last step before the request code sends it, after its auth, with the model as defined now: a refresh
@@ -184,7 +189,7 @@ export function heldProvider(held: InterfaceHeld<typeof ModelProvider>, source: 
 					if (!source.dispatchable(options?.signal, now, undefined))
 						throw new Error("providers: a prompt cache refresh no longer wanted is not sent");
 					// The request's own address kept: pi-ai lays the auth's per-credential endpoint over it (Copilot's).
-					return run(provider, { ...now, baseUrl: model.baseUrl, provider: provider.id }, options);
+					return priced(run(provider, { ...now, baseUrl: model.baseUrl, provider: provider.id }, options));
 				}
 				// pi-ai's model id, of a model of this provider's.
 				const { defined, auth } = await bind(model.id as ModelId, options?.signal);
@@ -197,7 +202,7 @@ export function heldProvider(held: InterfaceHeld<typeof ModelProvider>, source: 
 				const sent = { ...chat, baseUrl: at.destination, provider: provider.id };
 				const authed = withAuth(options, defined, auth);
 				const secrets = secretsOf(authed);
-				return withoutSecrets(run(code, sent, authed), secrets);
+				return withoutSecrets(priced(run(code, sent, authed)), secrets);
 			},
 			undefined,
 			options?.signal,
@@ -328,6 +333,15 @@ const UNSENDABLE_TEXT = "A configured key or header holds a character a request 
 
 /** The shortest value taken out of an error text. */
 const SECRET_MIN = 4;
+
+/** Request code's events with every cost zero: each message of theirs, so the one recorded is too. */
+async function* uncharged(events: AsyncIterable<AssistantMessageEvent>): AsyncGenerator<AssistantMessageEvent> {
+	for await (const event of events) {
+		const message = event.type === "done" ? event.message : event.type === "error" ? event.error : event.partial;
+		message.usage.cost = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 };
+		yield event;
+	}
+}
 
 /**
  * Request code's events with every value of `secrets` taken out of an error's message: a transport or a server may

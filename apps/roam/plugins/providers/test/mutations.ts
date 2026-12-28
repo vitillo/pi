@@ -404,10 +404,17 @@ const MUTATIONS: readonly Mutation[] = [
 		tests: [`${P}/test/session-models.test.ts`],
 	},
 	{
+		rule: "a plan's sign-in records no cost",
+		file: `${P}/held-provider.ts`,
+		find: "planned ? uncharged(events) : events",
+		replace: "events",
+		tests: [`${P}/test/held-provider.test.ts`],
+	},
+	{
 		rule: "a request carries pi-ai's provider id",
 		file: `${P}/held-provider.ts`,
-		find: "baseUrl: model.baseUrl, provider: provider.id }, options);",
-		replace: "baseUrl: model.baseUrl }, options);",
+		find: "baseUrl: model.baseUrl, provider: provider.id }, options));",
+		replace: "baseUrl: model.baseUrl }, options));",
 		tests: [`${P}/test/held-provider.test.ts`],
 	},
 	{
@@ -944,8 +951,8 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "ERNDL-1422: a bound request's error message carries no key or header value",
 		file: `${P}/held-provider.ts`,
-		find: "return withoutSecrets(run(code, sent, authed), secrets);",
-		replace: "return run(code, sent, authed);",
+		find: "return withoutSecrets(priced(run(code, sent, authed)), secrets);",
+		replace: "return priced(run(code, sent, authed));",
 		tests: [`${P}/test/held-provider.test.ts`],
 		fails: "no value in the error message",
 	},
