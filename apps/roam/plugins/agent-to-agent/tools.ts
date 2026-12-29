@@ -75,19 +75,18 @@ export function brokerTools(held: Held) {
 			name: agentTool(MessagesKind.name, "send"),
 			description:
 				`Sends \`message\` to another session's main agent (${SESSION_FROM}): one way, answers at once, no report. ` +
-				"The message steers a run under way (taken at its next step), or waits for it to end with `steer: false`. Answers " +
+				"An agent at work takes the message at its next step. Answers " +
 				'`{ as }`: `"message"` (it may send you one reply) or `"reply"` (a send back to a session that wrote to you).',
 			parameters: obj({
 				session: SessionId,
 				message: Message,
-				steer: opt(described(bool(), "false: after the run under way instead of into it.")),
 			}),
 			structuredOutputSchema: Sent,
 			scope: "main",
 			// Not replay safe: run again after a restart, a reply would spend a second grant. The request id (the call's
 			// task) places the message once where the server sees the call twice.
-			execute: async ({ session, message, steer }, api, context) => {
-				const args = { session, message, call: String(api.taskId), ...(steer === undefined ? {} : { steer }) };
+			execute: async ({ session, message }, api, context) => {
+				const args = { session, message, call: String(api.taskId) };
 				return answered(await chord(async (ctx) => (await using(held, ctx)).send(args, ctx), context));
 			},
 		}),

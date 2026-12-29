@@ -120,9 +120,9 @@ export const MessagesKind = agentToAgentPlugin.thing("messages", {
 		switchTool: method(obj({ tool: Tool, on: bool() }), Disabled),
 		/**
 		 * Puts `message` in front of session `session`'s main agent, from the caller's (see the file's head): into the run
-		 * under way, or after it ends with `steer: false`.
+		 * under way, if one is.
 		 */
-		send: method(obj({ session: SessionId, message: Message, steer: opt(bool()), call: CallId }), Sent),
+		send: method(obj({ session: SessionId, message: Message, call: CallId }), Sent),
 		/** Session `session`'s main conversation's newest final answers among its newest `entries` entries (1). */
 		answer: method(obj({ session: SessionId, entries: opt(Entries) }), Answers),
 		/** Stops session `session`'s main conversation's run: whatever runs when it lands. */

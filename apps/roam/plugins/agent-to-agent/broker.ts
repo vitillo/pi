@@ -38,7 +38,7 @@ export type Broker = {
 };
 
 /** A send's arguments (see `MessagesKind.send`). */
-type Send = { session: SessionId; message: string; steer?: boolean; call: string };
+type Send = { session: SessionId; message: string; call: string };
 
 /** The kind's broker methods for `broker`'s caller (see the file's head). */
 export function brokerMethods(broker: Broker) {
@@ -76,11 +76,7 @@ export function brokerMethods(broker: Broker) {
  * decided, then a message placed and recorded with its grant, or a reply recorded pending with the grant it spends,
  * placed, then recorded placed.
  */
-async function sent(
-	broker: Broker,
-	{ session, message, steer, call }: Send,
-	root: Ctx<PiRoamPrincipal>,
-): Promise<Sent> {
+async function sent(broker: Broker, { session, message, call }: Send, root: Ctx<PiRoamPrincipal>): Promise<Sent> {
 	const from = callerSession(broker.caller);
 	const request = `a2a:${from}:${call}`;
 	const store = await root.get(A2AStore, {});
@@ -91,7 +87,7 @@ async function sent(
 		text: message,
 		author: { kind: "agent", session: from, name: own.name },
 		requestId: request,
-		whenBusy: steer === false ? "followUp" : "steer",
+		whenBusy: "steer",
 	} as const;
 	if (decision === "start") {
 		await (await root.get(SessionControl, { session })).send(input, root);

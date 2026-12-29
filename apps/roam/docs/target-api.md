@@ -4517,7 +4517,7 @@ tools.pi__agent_to_agent__messages__inbox({ session, inbox? })         // the ki
   set it); server code that made a session sets it with `setSessionInbox` (`/v1/server/agent-to-agent`).
 - **How it runs:** the tool calls the thing in effect's method (Use: the agents'); the server decides on reads taken at
   the call and acts as itself through `SessionControl { session: T }`: an input by `{ kind: "agent", session: S, name }`
-  (request id `a2a:<S>:<task>`, `whenBusy: "steer"` unless it asks to queue), the answers, or a Stop, which also withdraws
+  (request id `a2a:<S>:<task>`, `whenBusy: "steer"`), the answers, or a Stop, which also withdraws
   other sessions' agents' messages queued there. The tools are `scope: "main"`: subagents never get them.
 - **What people see:** the inbox at the end of the thing's Settings at a session, and on a session's or a place's Share
   and an invite link's sheet the note "People here can message, read the answers of and stop the other sessions in
