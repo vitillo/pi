@@ -190,7 +190,7 @@ async function connection(env: string | null): Promise<{ connection: Connection;
 			const started = (async () => {
 				const { platform, arch } = localSystem();
 				const binary = await terminalDaemon(platform, arch, true);
-				return new Connection({ command: [binary], onLog: (text) => log(`pi-env: ${text}`) });
+				return new Connection({ command: [binary], local: true, onLog: (text) => log(`pi-env: ${text}`) });
 			})();
 			entry = { revision: "", connection: started };
 			connections.set("", entry);

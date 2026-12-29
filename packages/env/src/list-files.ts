@@ -75,7 +75,7 @@ export async function listFilesOver(
 }
 
 export type LocalExecutionEnvOptions = ConstructorParameters<typeof NodeExecutionEnv>[0] & {
-	/** A connection to this machine's daemon, `new Connection({ command: [localDaemon()] })`, for `listFiles` and `openFileSearch`. */
+	/** A connection to this machine's daemon, `new Connection({ command: [localDaemon()], local: true })`, for `listFiles` and `openFileSearch`. */
 	connection: Connection;
 };
 

@@ -44,7 +44,7 @@ started on a timeout, an abort or `cleanup()` also on Windows (a job object per 
 misses processes whose parent exited; its files stay Node's:
 
 ```ts
-const local = new Connection({ command: [localDaemon()] }); // owned by the caller; close() it at shutdown
+const local = new Connection({ command: [localDaemon()], local: true }); // owned by the caller; close() it at shutdown
 const env = new LocalExecutionEnv({ cwd: "/home/me/project", connection: local });
 const listing = await env.listFiles(".", { exclude: ["node_modules"] }, context);
 // { ok: true, value: { entries: [{ path: "src", kind: "directory" }, { path: "src/a.ts", kind: "file" }], truncated } }
@@ -61,7 +61,7 @@ as `process.platform` and `process.arch` spell them.
 
 `openTerminal(connection, options)` runs a program, by default the user's login shell, in a pseudo-terminal of the
 daemon: raw output, input, resizing and its exit code, for interactive terminals. `localDaemon()` is the daemon for this
-machine, for terminals without SSH (`new Connection({ command: [localDaemon()] })`). On Windows the terminal is a
+machine, for terminals without SSH (`new Connection({ command: [localDaemon()], local: true })`). On Windows the terminal is a
 pseudo-console of Microsoft's console host, which the daemon bundles (docs/protocol.md), and the default shell is
 OpenSSH's `DefaultShell` if set, else PowerShell. `terminal.foreground()` answers what is in front: the program (a
 shell at its prompt), a job it started, or, on Windows, which has no process groups, `unknown`: a program may be

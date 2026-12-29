@@ -45,11 +45,9 @@ pub fn serve(token: &str) -> io::Result<()> {
         });
     }
     // Nothing outlives the mode: its sockets close with the process.
-    link::stdio(
-        token,
-        || std::process::exit(0),
-        |output, input| serve_frames(output, input, &client),
-    )
+    link::stdio(token, Some(|| std::process::exit(0)), |output, input| {
+        serve_frames(output, input, &client)
+    })
 }
 
 /// The requests in flight, by id, for cancels and credit; and the places of the 64 that run at once.

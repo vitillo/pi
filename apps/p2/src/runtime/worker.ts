@@ -534,7 +534,7 @@ function localMachine(): Machine {
 	}
 	if (daemon === undefined || !existsSync(daemon))
 		return { at: (cwd) => new NodeExecutionEnv({ cwd, shellPath: process.env.SHELL }), close: () => {} };
-	const connection = new Connection({ command: [daemon] });
+	const connection = new Connection({ command: [daemon], local: true });
 	return {
 		at: (cwd) => new LocalExecutionEnv({ cwd, shellPath: process.env.SHELL, connection }),
 		close: () => connection.close(),

@@ -550,7 +550,9 @@ fn serve_frames(server: &Arc<Server>, input: &mut dyn Read) -> io::Result<()> {
     Ok(())
 }
 
-fn serve(token: &str) -> io::Result<()> {
+/// `local`: the client started this daemon on its own machine, so stdin ends when it is gone, however it went. A silent
+/// client is then only frozen (a machine out of memory can stop it for longer than the limit) and its commands go on.
+fn serve(token: &str, local: bool) -> io::Result<()> {
     let groups: exec::Groups = Arc::new(Mutex::new(Default::default()));
     {
         // A client that stops the daemon (Node's `child.kill()`), or a hangup, leaves nothing running either.
@@ -563,10 +565,10 @@ fn serve(token: &str) -> io::Result<()> {
     let silent = {
         let groups = groups.clone();
         // A client that went silent (a phone that lost its network) leaves nothing running.
-        move || {
+        (!local).then_some(move || {
             exec::kill_all(&groups);
             std::process::exit(0);
-        }
+        })
     };
     let session = Session {
         groups,
@@ -591,7 +593,7 @@ fn run_session<W: Write>(
     session: Session,
     silent: impl FnOnce() + Send + 'static,
 ) -> io::Result<()> {
-    link::run(input, writer, silent, |output, input| {
+    link::run(input, writer, Some(silent), |output, input| {
         serve_session(output, input, session)
     })
 }
@@ -632,7 +634,7 @@ fn main() {
                 std::process::exit(2);
             };
             let served = match mode {
-                "serve" => serve(token),
+                "serve" => serve(token, args.iter().any(|arg| arg == "--local")),
                 _ => http::serve(token),
             };
             if let Err(error) = served {
@@ -648,7 +650,7 @@ fn main() {
             std::process::exit(agent::main(command, &args[2..]));
         }
         _ => {
-            eprintln!("usage: pi-env serve --token <hex>");
+            eprintln!("usage: pi-env serve --token <hex> [--local]");
             eprintln!("       pi-env http --token <hex> (docs/http.md)");
             eprintln!(
                 "       pi-env agent|install|enroll|status|uninstall|paths [options] (docs/agent.md)"

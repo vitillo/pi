@@ -307,6 +307,22 @@ describe("Connection timeouts", () => {
 		expect(isConnectionLost(error)).toBe(true);
 		expect((error as Error).message).toBe("pi-env connection timed out");
 	});
+
+	it("does not count its own blocked event loop as the daemon's silence", async () => {
+		const { connection, answer } = slowDaemon();
+		const info = connection.info();
+		await vi.advanceTimersByTimeAsync(1000);
+		answer();
+		await info;
+		let failed = false;
+		connection.request("lstat", { path: "/" }).catch(() => {
+			failed = true;
+		});
+		// A block: the clock moves on without the timers, and the first of them runs before any waiting byte is read.
+		vi.setSystemTime(Date.now() + 120_000);
+		await vi.advanceTimersByTimeAsync(5000);
+		expect(failed).toBe(false);
+	});
 });
 
 describe("Connection close", () => {

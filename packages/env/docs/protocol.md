@@ -72,7 +72,11 @@ command as a full pipe would.
 ## Liveness
 
 Each side sends `ping` every 5 seconds. The daemon kills every process group it started and exits after 30 seconds
-without receiving any bytes, when stdin ends, or on `SIGTERM`, `SIGINT` or `SIGHUP`. A dropped connection or a
+without receiving any bytes, when stdin ends, or on `SIGTERM`, `SIGINT` or `SIGHUP`. Both sides count those 30 seconds in
+their own pings, so a freeze of the counting process (a machine out of memory, or asleep) is not silence of the other.
+`pi-env serve --local`, for a client that starts the daemon on its own machine (`Connection`'s `local`), has no silence
+limit: stdin ends when the client is gone, and a client that is only frozen keeps its commands. Older daemons ignore the
+flag. A dropped connection or a
 stopped daemon therefore stops remote commands, except kept terminals, whose attachments only detach. On Windows, a terminated daemon cannot clean up, but the job
 objects of running `exec` commands, `process` programs and `pty` terminals (not kept ones) end with it, with everything
 these started; a packaged

@@ -123,7 +123,7 @@ export function thisDeviceEnvs(mode: LocalMode, classes: EnvClasses): ThisDevice
 			connection: undefined,
 		};
 	}
-	const connection = new classes.Connection({ command: [mode.daemon] });
+	const connection = new classes.Connection({ command: [mode.daemon], local: true });
 	return {
 		at: (cwd) => daemonEnv(mode, connection, classes, cwd),
 		process: (cwd, options) => classes.openProcess(connection, { ...options, cwd }),

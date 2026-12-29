@@ -12,6 +12,7 @@
 
 ### Fixed
 
+- A machine that froze for about 30 s (out of memory, asleep) no longer loses its pi-env connections and the commands running over them with `pi-env connection lost` or `timed out`. Client and daemon count the silence limit in their own pings, so their own freeze is not the other's silence, and `Connection`'s new `local: true` (`pi-env serve --local`) has no silence limit for a daemon on the client's own machine, whose pipes end when either process does (`docs/protocol.md`).
 - On Windows the daemon, `ssh` and `ssh-keygen` start without a console window: a Pi worker starting its pi-env daemon no longer opens a terminal window.
 
 ## [1.11.0] - 2026-12-21

@@ -727,7 +727,7 @@ fn the_mode_answers_hello_and_refuses_other_operations() {
     crate::link::run(
         input.as_slice(),
         move || writer,
-        || {},
+        Some(|| {}),
         |output, input| super::serve_frames(output, input, &plain()),
     )
     .unwrap();

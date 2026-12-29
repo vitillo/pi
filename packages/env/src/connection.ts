@@ -13,10 +13,12 @@ const PING = 6;
 const MAX_FRAME = 16 * 1024 * 1024;
 const PING_INTERVAL_MS = 5000;
 /**
- * The daemon pings every five seconds; this much silence after its `hello` means the connection is gone. Before `hello`,
- * only `START_TIMEOUT_MS` applies: a daemon may take longer than this to start (a VM booting without KVM, say).
+ * The daemon pings every five seconds; this many pings of ours in a row with nothing arriving (30 s) after its `hello`
+ * mean the connection is gone. Counted in pings, not by a clock: after the event loop was blocked (a machine out of
+ * memory, or asleep) this timer runs before the daemon's waiting bytes are read, and the block is one ping long. Before
+ * `hello`, only `START_TIMEOUT_MS` applies: a daemon may take longer than this to start (a VM booting without KVM, say).
  */
-const SILENCE_LIMIT_MS = 30_000;
+const SILENT_PINGS = 6;
 /** How long starting the daemon and its `hello` may take. */
 const START_TIMEOUT_MS = 60_000;
 /**
@@ -121,6 +123,12 @@ export type ConnectionOptions = (
 			 * connection closes: what it runs then stops, and it settles once that is gone.
 			 */
 			command: readonly string[] | ((signal: AbortSignal) => Promise<readonly string[]>);
+			/**
+			 * The command runs the daemon on this machine, with nothing between them that can lose the connection: the pipes
+			 * end exactly when either process does. Silence then only means that one of them is frozen (a machine out of
+			 * memory), so neither side gives up on it. A daemon that predates this still does.
+			 */
+			local?: boolean;
 			transport?: undefined;
 	  }
 	| {
@@ -131,6 +139,7 @@ export type ConnectionOptions = (
 			 */
 			transport: (token: string, events: TransportEvents, signal: AbortSignal) => Promise<Transport>;
 			command?: undefined;
+			local?: undefined;
 	  }
 ) & {
 	/** Receives the daemon's and the transport's diagnostic output. */
@@ -242,7 +251,8 @@ class Session {
 	chunks: Buffer[] = [];
 	buffered = 0;
 	synced = false;
-	lastSeen = Date.now();
+	/** Pings sent since bytes last arrived. */
+	unanswered = 0;
 	timer: ReturnType<typeof setInterval> | undefined;
 	live = true;
 	stderrTail = "";
@@ -421,7 +431,8 @@ export class Connection {
 				const command =
 					typeof option.command === "function" ? await option.command(this.#life.signal) : option.command;
 				if (this.#closed) throw closed();
-				session.transport = spawnTransport(command, token, events, () => ready);
+				const args = ["serve", "--token", token, ...(option.local === true ? ["--local"] : [])];
+				session.transport = spawnTransport([...command, ...args], events, () => ready);
 			}
 		} catch (error) {
 			if (this.#closed) throw closed();
@@ -442,7 +453,7 @@ export class Connection {
 		);
 		session.timer = setInterval(() => {
 			this.#write(session, frame(PING, 0, {}));
-			if (ready && Date.now() - session.lastSeen > SILENCE_LIMIT_MS) {
+			if (++session.unanswered > SILENT_PINGS && ready && option.local !== true) {
 				this.#teardown(session, lost("pi-env connection timed out"));
 			}
 		}, PING_INTERVAL_MS);
@@ -491,7 +502,7 @@ export class Connection {
 
 	#onData(session: Session, chunk: Buffer): void {
 		if (!session.live) return;
-		session.lastSeen = Date.now();
+		session.unanswered = 0;
 		session.chunks.push(chunk);
 		session.buffered += chunk.length;
 		if (!session.synced) {
@@ -554,21 +565,16 @@ export class Connection {
 }
 
 /**
- * The default transport: `command` with `serve --token <token>`, over its stdin and stdout. Before the daemon is ready
+ * The default transport: `command`, which serves, over its stdin and stdout. Before the daemon is ready
  * (`ready()`), its end waits for the pipes to close, so the error carries all of its stderr; after, the daemon's exit
  * ends it at once, even while a process it started keeps a pipe open.
  */
-function spawnTransport(
-	command: readonly string[],
-	token: string,
-	events: TransportEvents,
-	ready: () => boolean,
-): Transport {
+function spawnTransport(command: readonly string[], events: TransportEvents, ready: () => boolean): Transport {
 	const [program, ...args] = command;
 	if (program === undefined) throw new RemoteError({ code: "spawn_error", message: "No daemon command" });
 	// Without `windowsHide` a daemon started by a process without a console (Pi's detached worker) gets a console of its
 	// own, which Windows shows as a new window; with it and every stdio a pipe, libuv starts it with `CREATE_NO_WINDOW`.
-	const child = spawn(program, [...args, "serve", "--token", token], {
+	const child = spawn(program, args, {
 		stdio: ["pipe", "pipe", "pipe"],
 		windowsHide: true,
 	});
