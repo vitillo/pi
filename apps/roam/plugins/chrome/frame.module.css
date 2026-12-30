@@ -170,6 +170,10 @@
 	overflow: clip;
 }
 
+.startupConnection {
+	padding-inline: var(--semantic-dimension-space-padding-medium);
+}
+
 /* Under the row an app shares: the main area from the area's top, as a whole-page view's, the app's top in the row. */
 .frame[data-bar="row"] > .main {
 	margin-block-start: var(--titlebar-area-y, 0px);

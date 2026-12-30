@@ -280,6 +280,13 @@ export const catalog = {
 		changesShort: (count: number) => (count === 1 ? "1 cambio" : `${formatNumber(count)} cambios`),
 		connecting: "Conectando…",
 		offline: "Sin conexión",
+		cantConnect: "No se puede conectar con el servidor",
+		cantConnectDetail: (host: string) =>
+			host === ""
+				? "Comprueba tu conexión de red o VPN. Esta página volverá a conectarse sola."
+				: `No se pudo conectar con ${host}. Comprueba tu conexión de red o VPN: esta página volverá a conectarse sola.`,
+		connectingDetail: (host: string) =>
+			host === "" ? "Esperando respuesta del servidor…" : `Conectando con ${host}…`,
 		account: (name: string) => `${name}, tus ajustes`,
 		me: "Tus ajustes",
 		signOut: "Cerrar sesión",

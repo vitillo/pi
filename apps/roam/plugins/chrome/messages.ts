@@ -289,6 +289,13 @@ export const messages = chromePlugin.messages({
 		changesShort: (count: number) => (count === 1 ? "1 change" : `${count} changes`),
 		connecting: "Connecting…",
 		offline: "Offline",
+		cantConnect: "Can't reach the server",
+		cantConnectDetail: (host: string) =>
+			host === ""
+				? "Check your network or VPN connection. This page reconnects on its own."
+				: `Could not connect to ${host}. Check your network or VPN connection — this page reconnects on its own.`,
+		connectingDetail: (host: string) =>
+			host === "" ? "Waiting for the server to respond…" : `Connecting to ${host}…`,
 		// The account's name (`account.tsx`): the person's name as it shows, then what it opens; the modal route's name
 		// where the person's own is not drawn (the corner's menu and sheet, the modal route's navigation).
 		account: (name: string) => `${name}, your settings`,

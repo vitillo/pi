@@ -276,6 +276,13 @@ export const catalog = {
 		changesShort: (count: number) => (count === 1 ? "1 Änderung" : `${formatNumber(count)} Änderungen`),
 		connecting: "Verbindung wird hergestellt…",
 		offline: "Offline",
+		cantConnect: "Server nicht erreichbar",
+		cantConnectDetail: (host: string) =>
+			host === ""
+				? "Prüfe deine Netzwerk- oder VPN-Verbindung. Diese Seite verbindet sich automatisch neu."
+				: `Verbindung zu ${host} nicht möglich. Prüfe deine Netzwerk- oder VPN-Verbindung – diese Seite verbindet sich automatisch neu.`,
+		connectingDetail: (host: string) =>
+			host === "" ? "Warte auf Antwort vom Server…" : `Verbindung zu ${host} wird hergestellt…`,
 		account: (name: string) => `${name}, deine Einstellungen`,
 		me: "Deine Einstellungen",
 		signOut: "Abmelden",

@@ -182,6 +182,20 @@ describe("what is kept", () => {
 		await opened("/w/pi/f");
 		assert.deepEqual(sw.fetched.slice(before), ["/w/pi/f"], "a kept file is not fetched again");
 	});
+
+	it("keeps the previous complete shell when a newer version's bundle file fails to cache", async () => {
+		serving("v1");
+		await sw.install();
+		sw.answer("/", appPage("v2"));
+		sw.answer("/_chord/web/base.v2.js", file("/* v2 base */"));
+		sw.fail("/_chord/web/plugins.pv2.js");
+		await opened("/");
+		assert.match(
+			(await sw.shell()) ?? "",
+			/base\.v1\.js/,
+			"incomplete v2 download did not overwrite the working v1 offline shell",
+		);
+	});
 });
 
 describe("the web surface's files", () => {

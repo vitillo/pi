@@ -269,6 +269,12 @@ export const catalog = {
 		changesShort: (count: number) => `${formatNumber(count)}件の変更`,
 		connecting: "接続中…",
 		offline: "オフライン",
+		cantConnect: "サーバーに接続できません",
+		cantConnectDetail: (host: string) =>
+			host === ""
+				? "ネットワークまたは VPN 接続を確認してください。このページは自動的に再接続します。"
+				: `${host} に接続できませんでした。ネットワークまたは VPN 接続を確認してください。このページは自動的に再接続します。`,
+		connectingDetail: (host: string) => (host === "" ? "サーバーの応答を待っています…" : `${host} に接続中…`),
 		account: (name: string) => `${name}、自分の設定`,
 		me: "自分の設定",
 		signOut: "サインアウト",

@@ -263,6 +263,12 @@ export const catalog = {
 		changesShort: (count: number) => `${count} 項變更`,
 		connecting: "連線中…",
 		offline: "離線",
+		cantConnect: "無法連線至伺服器",
+		cantConnectDetail: (host: string) =>
+			host === ""
+				? "請檢查您的網路或 VPN 連線。此頁面會自動重新連線。"
+				: `無法連線至 ${host}。請檢查您的網路或 VPN 連線——此頁面會自動重新連線。`,
+		connectingDetail: (host: string) => (host === "" ? "正在等待伺服器回應…" : `正在連線至 ${host}…`),
 		account: (name: string) => `${name}，您的設定`,
 		me: "您的設定",
 		signOut: "登出",

@@ -290,6 +290,13 @@ export const catalog = {
 			count <= 1 ? `${formatNumber(count)} modification` : `${formatNumber(count)} modifications`,
 		connecting: "Connexion…",
 		offline: "Hors ligne",
+		cantConnect: "Serveur inaccessible",
+		cantConnectDetail: (host: string) =>
+			host === ""
+				? "Vérifiez votre connexion réseau ou VPN. Cette page se reconnectera automatiquement."
+				: `Impossible de se connecter à ${host}. Vérifiez votre connexion réseau ou VPN — cette page se reconnectera automatiquement.`,
+		connectingDetail: (host: string) =>
+			host === "" ? "En attente de la réponse du serveur…" : `Connexion à ${host}…`,
 		account: (name: string) => `${name}, vos paramètres`,
 		me: "Vos paramètres",
 		signOut: "Se déconnecter",

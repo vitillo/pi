@@ -12,9 +12,13 @@
 // shows, from the page's start; the frame reads only the page's part of the address and keeps the main area's history
 // entries apart (`EntryScroll`), so a modal route opened, changed or closed renders nothing of the frame or the page.
 
-import { ButtonLink, EmptyState, Layout } from "@earendil-works/elanor-react";
+import { Button, ButtonLink, EmptyState, Layout } from "@earendil-works/elanor-react";
+import type { ConnectionState } from "@earendil-works/pi-roam/v1";
 import {
+	CloudOffIcon,
+	CloudSyncIcon,
 	Components,
+	PageConnection,
 	PageView,
 	useLinkHref,
 	useMessages,
@@ -31,7 +35,7 @@ import {
 	useMainCommandScope,
 	useRoute,
 } from "@earendil-works/pi-roam/v1/web/kit";
-import { type RefObject, useCallback, useLayoutEffect, useRef, useState } from "react";
+import { type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ChromeChoice } from "./chrome-choice.ts";
 import { PageCommands } from "./commands.tsx";
 import { HostNeedsSeparateBar } from "./contract.web.ts";
@@ -71,6 +75,7 @@ function Chrome() {
 	const { t } = useMessages(messages);
 	const next = usePageView();
 	const page = useDrawnPage(next);
+	const connection: ConnectionState | undefined = useRegistry(PageConnection);
 	const narrow = useNarrowViewport();
 	const chip = usePluginsChip();
 	const route = useRoute();
@@ -89,6 +94,30 @@ function Chrome() {
 	// stays.
 	const [decided, setDecided] = useState(false);
 	if (!decided && page.kind !== "loading") setDecided(true);
+	// When the page starts from the service worker offline or on a dead VPN/network, the first page stays `loading`
+	// forever while `bare` hides the title bar (and its `ConnectionStatus`). Latch the first failed attempt so retries
+	// don't flicker back to a blank screen, and show a connecting state after a short grace period on slow handshakes.
+	const [reachFailed, setReachFailed] = useState(false);
+	if (!decided && !reachFailed && connection === "waiting") setReachFailed(true);
+	const [slowConnect, setSlowConnect] = useState(false);
+	useEffect(() => {
+		if (decided || reachFailed || connection !== "connecting") {
+			setSlowConnect(false);
+			return;
+		}
+		const timer = setTimeout(() => setSlowConnect(true), SLOW_CONNECT_MS);
+		return () => clearTimeout(timer);
+	}, [decided, reachFailed, connection]);
+	const startupConnection: StartupConnectionState | undefined =
+		!decided && page.kind === "loading"
+			? reachFailed
+				? connection === "connected"
+					? "connecting"
+					: "offline"
+				: slowConnect && connection === "connecting"
+					? "connecting"
+					: undefined
+			: undefined;
 	const keptIn = page.kind === "app" && page.app.chrome === "app" && said !== true;
 	const bare = (page.kind === "loading" && !decided) || keptIn;
 	// An app keeping the reader in (no chrome) gets no page-level commands either: no Cmd+K, no text size.
@@ -150,7 +179,7 @@ function Chrome() {
 									title={t("stopped")}
 									what="the page's view"
 								>
-									<Shown current={page === next} page={page} />
+									<Shown current={page === next} page={page} startupConnection={startupConnection} />
 								</ViewBoundary>
 							</ChromeChoice.Provider>
 						</CommandScopeProvider>
@@ -185,19 +214,68 @@ function EntryScroll({
 	return null;
 }
 
+/** How long an initial connect waits before showing a connecting screen (fast online loads show no flash). */
+const SLOW_CONNECT_MS = 2000;
+
+type StartupConnectionState = "connecting" | "offline";
+
 /**
- * What the main area shows for `page`: a note, or the page host's rendering (`current`: `page` is the page decided for
- * the address now, not one only still drawn).
+ * What the main area shows for `page`: a note, the initial connection status when the first load cannot reach the
+ * server, or the page host's rendering (`current`: `page` is the page decided for the address now, not one only still
+ * drawn).
  */
-function Shown({ page, current }: { readonly page: PageShown; readonly current: boolean }) {
+function Shown({
+	page,
+	current,
+	startupConnection,
+}: {
+	readonly page: PageShown;
+	readonly current: boolean;
+	readonly startupConnection: StartupConnectionState | undefined;
+}) {
 	switch (page.kind) {
 		case "unknown":
 			return <Note text="notFound" />;
 		case "nothing":
 			return <Note text="nothingToShow" />;
+		case "loading":
+			if (startupConnection !== undefined) return <StartupConnection state={startupConnection} />;
+			return <PageView current={current} page={page} />;
 		default:
 			return <PageView current={current} page={page} />;
 	}
+}
+
+/**
+ * Shown in place of an empty loading screen when a cold-started page (e.g. from the service worker cache) cannot reach
+ * the server or takes unusually long to connect. Keeps the chrome hidden so kiosk apps never flash a title bar.
+ */
+function StartupConnection({ state }: { readonly state: StartupConnectionState }) {
+	const { t } = useMessages(messages);
+	const host = typeof location === "undefined" ? "" : location.host;
+	const offline = state === "offline";
+	return (
+		<EmptyState.Root className={styles.startupConnection} data-startup-connection={state} role="status">
+			<EmptyState.Illustration>
+				{offline ? <CloudOffIcon aria-hidden /> : <CloudSyncIcon aria-hidden />}
+			</EmptyState.Illustration>
+			<EmptyState.Body>
+				<EmptyState.Copy>
+					<EmptyState.Title level={1}>{t(offline ? "cantConnect" : "connecting")}</EmptyState.Title>
+					<EmptyState.Description>
+						{t(offline ? "cantConnectDetail" : "connectingDetail", host)}
+					</EmptyState.Description>
+				</EmptyState.Copy>
+				{offline ? (
+					<EmptyState.Actions>
+						<Button hierarchy="secondary" onClick={() => location.reload()}>
+							{t("retry")}
+						</Button>
+					</EmptyState.Actions>
+				) : null}
+			</EmptyState.Body>
+		</EmptyState.Root>
+	);
 }
 
 /** What renders `page`'s view: a registry entry, new with an apply that changed it. */

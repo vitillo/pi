@@ -51,22 +51,26 @@ async function keptVersion() {
 
 /**
  * Keeps `response` (a fresh app page) as the shell, fetches the bundle files it names into its version's cache, and
- * drops the caches of older versions.
+ * drops the caches of older versions. The shell is only updated once every bundle file it names is cached, so a dropped
+ * connection mid-download never leaves a half-cached page that starts blank offline.
  */
 async function keepPage(response) {
 	const html = await response.clone().text();
 	const version = versionOf(html);
 	if (!version) return;
-	await (await caches.open(SHELL)).put("/", response.clone());
 	const cache = await caches.open(bundleCache(version));
 	const files = [...html.matchAll(/(?:src|href)="(\/_chord\/web\/[^"]+)"/g)].map((match) => match[1]);
-	await Promise.all(
+	const results = await Promise.all(
 		files.map(async (file) => {
-			if (await cache.match(file)) return;
+			if (await cache.match(file)) return true;
 			const fetched = await fetch(file, { credentials: "same-origin" });
-			if (fetched.ok) await cache.put(file, fetched);
+			if (!fetched.ok) return false;
+			await cache.put(file, fetched);
+			return true;
 		}),
 	);
+	if (results.some((ok) => !ok)) return;
+	await (await caches.open(SHELL)).put("/", response.clone());
 	const bundles = (await caches.keys()).filter((name) => name.startsWith(`${PREFIX}bundle-`));
 	// Newest last in creation order; this version stays whatever its place.
 	const old = bundles.filter((name) => name !== bundleCache(version)).slice(0, -(VERSIONS - 1) || undefined);

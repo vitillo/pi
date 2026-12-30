@@ -1521,7 +1521,7 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "ERNDL-1599: a kept file is not fetched again",
 		file: "src/web/public/sw.js",
-		find: "\t\t\tif (await cache.match(file)) return;\n",
+		find: "\t\t\tif (await cache.match(file)) return true;\n",
 		replace: "",
 		tests: ["test/service-worker.test.ts"],
 		fails: "a kept file is not fetched again",

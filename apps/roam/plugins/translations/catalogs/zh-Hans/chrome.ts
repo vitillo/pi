@@ -258,6 +258,12 @@ export const catalog = {
 		changesShort: (count: number) => `${formatNumber(count)} 项更改`,
 		connecting: "正在连接…",
 		offline: "离线",
+		cantConnect: "无法连接到服务器",
+		cantConnectDetail: (host: string) =>
+			host === ""
+				? "请检查你的网络或 VPN 连接。此页面会自动重新连接。"
+				: `无法连接到 ${host}。请检查你的网络或 VPN 连接——此页面会自动重新连接。`,
+		connectingDetail: (host: string) => (host === "" ? "正在等待服务器响应…" : `正在连接到 ${host}…`),
 		account: (name: string) => `${name}，你的设置`,
 		me: "你的设置",
 		signOut: "退出登录",

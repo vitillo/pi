@@ -264,6 +264,12 @@ export const catalog = {
 		changesShort: (count: number) => `변경 ${formatNumber(count)}건`,
 		connecting: "연결 중…",
 		offline: "오프라인",
+		cantConnect: "서버에 연결할 수 없습니다",
+		cantConnectDetail: (host: string) =>
+			host === ""
+				? "네트워크 또는 VPN 연결을 확인하세요. 이 페이지는 자동으로 다시 연결됩니다."
+				: `${host}에 연결할 수 없습니다. 네트워크 또는 VPN 연결을 확인하세요. 이 페이지는 자동으로 다시 연결됩니다.`,
+		connectingDetail: (host: string) => (host === "" ? "서버 응답을 기다리는 중…" : `${host}에 연결 중…`),
 		account: (name: string) => `${name}, 내 설정`,
 		me: "내 설정",
 		signOut: "로그아웃",

@@ -10,10 +10,15 @@
 
 import assert from "node:assert/strict";
 import { afterEach, describe, it } from "node:test";
-import { BACKGROUND_CONTEXT as context, defineFacet } from "@earendil-works/pi-roam/v1";
+import {
+	type ConnectionState,
+	BACKGROUND_CONTEXT as context,
+	contribute,
+	defineFacet,
+} from "@earendil-works/pi-roam/v1";
 import { ids } from "@earendil-works/pi-roam/v1/testing";
-import { type PageStandIns, pageStandIns } from "@earendil-works/pi-roam/v1/testing/page";
-import { type Command, pageHold, plugin, useCommand } from "@earendil-works/pi-roam/v1/web";
+import { type PageStandIns, pageStandIns, standInValue } from "@earendil-works/pi-roam/v1/testing/page";
+import { type Command, PageConnection, pageHold, plugin, useCommand } from "@earendil-works/pi-roam/v1/web";
 import { TitleBarItem } from "@earendil-works/pi-roam/v1/web/chrome";
 import { commandsAt } from "@earendil-works/pi-roam/v1/web/kit";
 import { waitFor } from "@testing-library/dom";
@@ -190,5 +195,47 @@ describe("the frame on stand-ins", () => {
 		assert.equal(inset(), "", "inset with no app");
 		// No app to pin: the address stays as it is.
 		assert.equal(page.history.url, "/");
+	});
+
+	it("shows an offline state instead of a blank screen when the initial load cannot reach the server", async () => {
+		const state = standInValue<ConnectionState>("waiting");
+		const connectionFacet = defineFacet((host) =>
+			contribute(host, "a-test-connection.state", (self) => {
+				self.contribute(PageConnection, state.watch(self));
+			}),
+		);
+		page = await pageStandIns(
+			{
+				as: { person: ids.person("anna"), name: "Anna" },
+				tree: { workspace: PI, kind: ids.kind("pi.things.pi"), name: "Root" },
+				builtIns: ["chrome", "things", "layout", "preferences"],
+				facets: [{ name: "a-test-connection", facet: connectionFacet }],
+				address: "/",
+			},
+			context,
+		);
+		// Hold back every frame so the initial page stays in `loading`, as on a cold start from the service worker offline.
+		page.frames.gate("");
+		page.render(<Root />);
+		await drawn('[data-startup-connection="offline"]', "offline startup state");
+		assert.equal(document.querySelector("[data-top-bar]"), null, "no title bar flashed while undecided");
+		assert.ok(
+			document.querySelector('[data-startup-connection="offline"]')?.textContent?.includes("Can't reach the server"),
+			"names the unreachable state",
+		);
+		assert.ok(document.querySelector('[data-startup-connection="offline"] button') !== null, "offers a Retry button");
+		// Periodic reconnect attempts must not flicker back to a blank screen.
+		state.set("connecting");
+		await waitFor(() =>
+			assert.ok(
+				document.querySelector('[data-startup-connection="offline"]') !== null,
+				"stays on the offline screen while retrying",
+			),
+		);
+		// Once the link connects and answers arrive, the normal page replaces the startup screen.
+		state.set("connected");
+		page.frames.release();
+		await drawn("[data-note='nothingToShow']", "recovered page");
+		assert.equal(document.querySelector("[data-startup-connection]"), null, "startup state cleared on recovery");
 	});
 });
